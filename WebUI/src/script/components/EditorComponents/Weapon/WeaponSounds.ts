@@ -17,7 +17,7 @@ import type { WeaponDocumentState } from '@/script/modules/WeaponDocumentState';
 import type { UploadedFile } from './AuthorFiles';
 import { giveOwnMotions, receivedMotion, usedMotions } from './WeaponMotions';
 
-// What the sound of a weapon or a vehicle plays, as Rime reports it (SoundLayer in SoundBuild.cs).
+// What the sound of a weapon or a vehicle plays, as the server reports it (SoundGraph.lua).
 
 export interface SoundWave {
 	name: string;
@@ -290,12 +290,14 @@ export function groupOf(layer: SoundLayer): SoundGroup {
 	return layer.parameter === 'ActionType' && layer.value === emptyClick ? 'Firing' : 'Handling';
 }
 
+function shotLabelOf(layer: SoundLayer) {
+	const wave = layer.waves[0].name.toLowerCase();
+	return shotLabels.find(([pattern]) => pattern.test(wave))?.[1];
+}
+
 export function layerLabel(layer: SoundLayer) {
 	const wave = layer.waves[0].name;
-	if (isShot(layer)) {
-		const label = shotLabels.find(([pattern]) => pattern.test(wave.toLowerCase()));
-		return label ? label[1] : plainName(wave);
-	}
+	if (isShot(layer)) return shotLabelOf(layer) || plainName(wave);
 	if (layer.parameter === 'ActionType') return actionLabels[layer.value!] || plainName(wave);
 	if (layer.events.includes('Bolt')) return 'Pump or bolt';
 	if (layer.parameter === 'IsShortReload') return layer.value ? 'Rounds left' : 'Empty';
@@ -342,7 +344,8 @@ export function shotLayers(layers: readonly SoundLayer[]) {
 	const all = layers.filter(isShot);
 	const shots = all.filter((layer) => !layer.whenStopped);
 	const labelled = (...labels: string[]) => shots.filter((layer) => labels.includes(layerLabel(layer)));
-	const main = labelled('Close shot')[0] || shots.find((layer) => !layer.near && !layer.firstPerson) || shots[0];
+	const near = shots.filter((layer) => !layer.near && !layer.firstPerson);
+	const main = labelled('Close shot')[0] || near.find((layer) => !shotLabelOf(layer)) || near[0] || shots[0];
 	const blast = labelled('Blast nearby').filter((layer) => layer !== main);
 	const covered = labelled('Close shot', 'Close bass', 'Low rumble').filter((layer) => layer !== main);
 	return { all, main, blast, covered };

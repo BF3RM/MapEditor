@@ -14,7 +14,6 @@ local BuildLevel = {}
 local EbxEdits = require '__shared/EbxEdits'
 local MinimapData = require '__shared/Modules/MinimapData'
 local GameplayAsset = require 'GameplayAsset'
-local GamePartitions = require 'GamePartitions'
 local ModeBuild = require 'ModeBuild'
 
 local ZERO_GUID = '00000000-0000-0000-0000-000000000000'
@@ -1886,24 +1885,6 @@ function BuildLevel.Prepare(p_Save)
 	}
 end
 
----Runs a function of ModeBuild. Rime reads the partitions of the game for it while the server goes on.
----@param p_Function fun(p_Game: GamePartitions)
----@param p_Done function (problem, ...) problem is nil, or why the build cannot go on. The others are the results of p_Function.
-function BuildLevel.ReadModes(p_Function, p_Done)
-	GamePartitions.Run(function()
-		return p_Function(GamePartitions.New())
-	end, function(p_Names, p_Answer)
-		CompilerJobs:ReadPartitions(p_Names, p_Answer)
-	end, function(p_Error, ...)
-		if type(p_Error) == 'string' then
-			print('Could not make the game modes: ' .. p_Error)
-			p_Error = { problem = 'Couldn\'t prepare the project. Check the server log.' }
-		end
-
-		p_Done(p_Error and p_Error.problem, ...)
-	end)
-end
-
 ---Lists partitions for the registry of the level or game mode.
 local function AddBlueprints(p_Data, p_Partitions)
 	for _, l_Partition in ipairs(p_Partitions) do
@@ -1925,7 +1906,7 @@ function BuildLevel.AddModes(p_Build, p_EditorMap, p_Done)
 		return
 	end
 
-	BuildLevel.ReadModes(function(p_Game)
+	CompilerJobs:RunWithGame(function(p_Game)
 		local s_Made = ModeBuild.Make(p_Game, s_Request)
 
 		if p_Build.level == nil then

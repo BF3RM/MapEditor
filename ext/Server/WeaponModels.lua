@@ -18,6 +18,7 @@ local HELD_FIELDS = { held = 'Mesh1p', aiming = 'MeshZoom1p', otherPlayers = 'Me
 local FIELD_LABELS = { Mesh1p = 'held model', Mesh3p = 'seen by others' }
 
 local EbxEdits = require '__shared/EbxEdits'
+local ModelData = require 'ModelData'
 
 ---The partition that the project's changes refer to. A vehicle refers to the blueprint of its inside view, not to the mesh.
 local function m_PartitionOf(p_Model)
@@ -117,7 +118,7 @@ end
 ---@return table|nil result { id }, string|nil error
 function WeaponModels:Import(p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate, p_Scope)
 	return self:Submit('build_weapon_model', function(p_Id)
-		return { model = { id = p_Id, use = p_Use, scope = p_Scope } }
+		return ModelData.WeaponModel(p_Id, p_Use, p_Scope)
 	end, p_Document, p_Use, p_Callback, p_Materials, p_Source, p_IsSeparate)
 end
 

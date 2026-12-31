@@ -3,7 +3,7 @@
 ---at the marks of a weapon's motions.
 ---
 ---A weapon has one sound, a graph that starts recordings on the weapon's events. The engine and each gun of a vehicle have
----one too. A changed sound is a copy of a loaded one that Rime builds into a bundle of its own (build_sound). The note
+---one too. A changed sound is a copy of a loaded one (SoundGraph) in a bundle of its own, which Rime builds. The note
 ---'sounds' of the weapon or vehicle has the recipe of each copy it uses, by the guid of the record that names it:
 ---{ sound, base = the copied sound, layers = { layer, name, files = { name, recording = a stored file } | wave = a partition,
 ---or neither for silence }, heardByOthers = ids of the layers that the player who holds the weapon does not hear,
@@ -14,11 +14,13 @@
 WeaponSounds = class 'WeaponSounds'
 
 local EbxEdits = require '__shared/EbxEdits'
+local SoundGraph = require 'SoundGraph'
 
 local m_Logger = Logger('WeaponSounds', false)
 
 local NOTE = 'sounds'
 local MARKS_NOTE = 'marks'
+local NO_RIME = 'Rime isn\'t available on the server. Check the server log.'
 
 -- The records of a vehicle that name a sound: the list of Choices and the field.
 local HOLDERS = {
@@ -61,7 +63,7 @@ function WeaponSounds:__init()
 end
 
 function WeaponSounds:RegisterVars()
-	-- Partition guid of a loaded sound -> Rime's report of its layers.
+	-- Partition guid of a loaded sound -> the report of its layers (SoundGraph).
 	self.m_Reports = {}
 end
 
@@ -150,7 +152,7 @@ end
 ---@return boolean|nil ok, string|nil error
 function WeaponSounds:Submit(p_Operation, p_Request, p_Done)
 	if AssetCompiler == nil then
-		return nil, 'Rime isn\'t available on the server. Check the server log.'
+		return nil, NO_RIME
 	end
 
 	return CompilerJobs:Submit(p_Operation, json.encode(p_Request), p_Done)
@@ -245,17 +247,19 @@ function WeaponSounds:Inspect(_, p_Args, p_Player)
 		return s_Reply
 	end
 
-	local s_Name = p_Player.name
-	local s_Ok, s_Error = self:Submit('inspect_sound', { sound = s_Key }, function(p_Result)
-		if p_Result.status == 200 then
-			self.m_Reports[s_Key] = json.decode(p_Result.report)
-		end
+	if AssetCompiler == nil then
+		return nil, NO_RIME
+	end
 
-		GameplayCatalog:PushTo(s_Name, { event = 'soundReport', sound = p_Args.sound.partition, report = self.m_Reports[s_Key],
-			error = p_Result.status ~= 200 and (p_Result.message or 'The sound couldn\'t be read.') or nil })
+	local s_Name = p_Player.name
+	CompilerJobs:RunWithGame(function(p_Game)
+		return SoundGraph.Report(p_Game, s_Key)
+	end, function(p_Problem, p_Report)
+		self.m_Reports[s_Key] = p_Report
+		GameplayCatalog:PushTo(s_Name, { event = 'soundReport', sound = p_Args.sound.partition, report = p_Report, error = p_Problem })
 	end)
 
-	return s_Ok and s_Reply, s_Error
+	return s_Reply
 end
 
 local function m_Discard(p_Handles)
@@ -274,10 +278,10 @@ function WeaponSounds:Build(_, p_Args, p_Player)
 	local s_Recipe = { base = p_Args.base, layers = p_Args.layers, heardByOthers = p_Args.heardByOthers }
 	local s_Layers = {}
 	-- The files this build stored, which nothing uses when it fails.
-	local s_New, s_NewNames = {}, {}
+	local s_New, s_NewNames, s_Recordings = {}, {}, {}
 
 	for _, l_Layer in ipairs(p_Args.layers) do
-		local s_Recordings = l_Layer.files and {}
+		local s_Files = l_Layer.files and {}
 
 		for _, l_File in ipairs(l_Layer.files or {}) do
 			if l_File.recording == nil then
@@ -295,53 +299,40 @@ function WeaponSounds:Build(_, p_Args, p_Player)
 				table.insert(s_NewNames, l_File.name)
 			end
 
+			table.insert(s_Files, l_File.recording)
 			table.insert(s_Recordings, l_File.recording)
 		end
 
-		table.insert(s_Layers, { layer = l_Layer.layer, recordings = s_Recordings, wave = l_Layer.wave })
+		table.insert(s_Layers, { layer = l_Layer.layer, recordings = s_Files, wave = l_Layer.wave })
 	end
 
-	local s_Name = 'win32/me_sound_' .. tostring(MathUtils:RandomGuid()):lower():gsub('-', '')
-	local s_Target = json.decode((AssetCompiler:Target()))
 	local s_Build = { id = p_Args.build, player = p_Player.name, recipe = s_Recipe, new = s_New }
+	-- Rime does not know the names.
+	local s_Names = #s_NewNames > 0 and table.concat(s_NewNames, ', ') .. ': ' or ''
 
 	-- An empty table would be an object in the JSON.
-	local s_Changes = #s_Layers > 0 and s_Layers or nil
-	local s_Request = { superbundle = s_Name, bundles = s_Target.bundles, sounds = { { sound = s_Recipe.base.partition,
-		layers = s_Changes, heardByOthers = s_Recipe.heardByOthers } } }
-
-	local s_Submitted, s_Error = self:Submit('build_sound', s_Request, function(p_Result)
+	local s_Request = { recordings = #s_Recordings > 0 and s_Recordings or nil }
+	local s_Submitted, s_Error = self:Submit('inspect_recordings', s_Request, function(p_Result)
 		if p_Result.status ~= 200 then
-			-- The compiler does not know the names.
-			local s_Names = #s_NewNames > 0 and table.concat(s_NewNames, ', ') .. ': ' or ''
 			self:Finish(s_Build, s_Names .. (p_Result.message or 'The sound couldn\'t be built.'))
 			return
 		end
 
-		local s_Report = json.decode(p_Result.report)
-		local s_Sound = s_Report.sounds[1]
-		s_Recipe.sound = { partition = s_Sound.partition, instance = s_Sound.instance }
+		local s_ByFile = {}
 
-		-- The same recordings in the same layers give the same sound, which can be loaded only once.
-		local s_Known = self:RecipeOf(s_Sound.partition)
-
-		if s_Known ~= nil and EbxEdits.Find(s_Known.sound) ~= nil then
-			AssetCompiler:Discard(p_Result.outputs.toc)
-			AssetCompiler:Discard(p_Result.outputs.sb)
-			s_Recipe.bundle = s_Known.bundle
-			self:Finish(s_Build)
-			return
+		for _, l_Recording in ipairs(json.decode(p_Result.report).recordings) do
+			s_ByFile[l_Recording.name] = l_Recording
 		end
 
-		s_Recipe.bundle = { name = s_Report.superbundle:gsub('^[Ww]in32/', ''), toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }
-
-		local s_Ok, s_Error = StagedBundles:Add(s_Recipe.bundle.name, p_Result.outputs.toc, p_Result.outputs.sb, function(p_Error)
-			self:Finish(s_Build, p_Error)
+		CompilerJobs:RunWithGame(function(p_Game)
+			return SoundGraph.Copy(p_Game, { base = s_Recipe.base.partition, layers = s_Layers, heardByOthers = s_Recipe.heardByOthers }, s_ByFile)
+		end, function(p_Problem, p_Made)
+			if p_Problem ~= nil then
+				self:Finish(s_Build, p_Problem)
+			else
+				self:BuildCopy(s_Build, p_Made, s_Names)
+			end
 		end)
-
-		if not s_Ok then
-			self:Finish(s_Build, s_Error)
-		end
 	end)
 
 	if not s_Submitted then
@@ -349,6 +340,49 @@ function WeaponSounds:Build(_, p_Args, p_Player)
 	end
 
 	return s_Submitted, s_Error
+end
+
+---@param p_Made table the copy of SoundGraph
+---@param p_Names string what an error begins with
+function WeaponSounds:BuildCopy(p_Build, p_Made, p_Names)
+	local s_Recipe = p_Build.recipe
+	s_Recipe.sound = { partition = p_Made.sound.partition, instance = p_Made.sound.instance }
+
+	-- The same recordings in the same layers give the same sound, which can be loaded only once.
+	local s_Known = self:RecipeOf(s_Recipe.sound.partition)
+
+	if s_Known ~= nil and EbxEdits.Find(s_Known.sound) ~= nil then
+		s_Recipe.bundle = s_Known.bundle
+		self:Finish(p_Build)
+		return
+	end
+
+	local s_Request = {
+		superbundle = 'win32/me_sound_' .. tostring(MathUtils:RandomGuid()):lower():gsub('-', ''),
+		bundles = json.decode((AssetCompiler:Target())).bundles, uses = p_Made.uses, partitions = p_Made.partitions,
+		waves = #p_Made.waves > 0 and p_Made.waves or nil
+	}
+
+	local s_Submitted, s_Error = self:Submit('build_sound', s_Request, function(p_Result)
+		if p_Result.status ~= 200 then
+			self:Finish(p_Build, p_Names .. (p_Result.message or 'The sound couldn\'t be built.'))
+			return
+		end
+
+		s_Recipe.bundle = { name = json.decode(p_Result.report).superbundle:gsub('^[Ww]in32/', ''), toc = p_Result.outputs.toc, sb = p_Result.outputs.sb }
+
+		local s_Ok, s_Error = StagedBundles:Add(s_Recipe.bundle.name, p_Result.outputs.toc, p_Result.outputs.sb, function(p_Error)
+			self:Finish(p_Build, p_Error)
+		end)
+
+		if not s_Ok then
+			self:Finish(p_Build, s_Error)
+		end
+	end)
+
+	if not s_Submitted then
+		self:Finish(p_Build, s_Error)
+	end
 end
 
 function WeaponSounds:Finish(p_Build, p_Error)

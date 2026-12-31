@@ -377,7 +377,7 @@ function MapProject:Make(p_Player, p_Map, p_Save, p_Done)
 		p_Done(nil, p_Problem)
 	end
 
-	BuildLevel.ReadModes(function(p_Game)
+	CompilerJobs:RunWithGame(function(p_Game)
 		return ModeBuild.Make(p_Game, MapProject.ModeRequest(p_Map, EDITOR_MAP, {}, {}))
 	end, function(p_Problem, p_Modes)
 		if p_Problem ~= nil then

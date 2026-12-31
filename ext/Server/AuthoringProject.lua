@@ -6,6 +6,8 @@
 -- transaction and discards the handles it replaced afterwards. docs/workspace/projects.md describes the record.
 local AuthoringProject = {}
 
+local ModelData = require 'ModelData'
+
 local workspace = 0
 local savedRevision
 local session = tostring(GenerateGuid())
@@ -250,9 +252,14 @@ local function requestJson(editor, record, extra)
 	return '{"editor":' .. editor .. ',"library":' .. (record.library or 'null') .. (extra or '') .. '}'
 end
 
+-- The members for a build of the object itself.
+local function objectJson()
+	return ',' .. json.encode(ModelData.Object()):sub(2, -2)
+end
+
 -- The built base, and the warnings of Rime.
 local function buildBase(record, editor, revision)
-	local result = run('build_asset', requestJson(editor, record, ',"preview":' .. string.format('%d', revision)),
+	local result = run('build_asset', requestJson(editor, record, ',"preview":' .. string.format('%d', revision) .. objectJson()),
 		record.document)
 	local report = AssetCompiler:JsonFields(result.report or '', {'runtime', 'physics', 'mesh', 'warnings'}) or {}
 	local mesh = isObject(report.mesh) and AssetCompiler:JsonFields(report.mesh, {'declarations'}) or {}
@@ -379,8 +386,8 @@ local function package(body)
 	if not current.target then fail(503, noLevelMessage) end
 	local editor = savedEditor(record.asset) or '{}'
 	local placement = (AssetCompiler:JsonFields(editor, {'placement'}) or {}).placement
-	local extra = placement and placement ~= 'null' and ',"placement":' .. placement or nil
-	local result = run('package_asset', requestJson(editor, record, extra), record.document)
+	local extra = placement and placement ~= 'null' and ',"placement":' .. placement or ''
+	local result = run('package_asset', requestJson(editor, record, extra .. objectJson()), record.document)
 	if not (result.outputs or {}).build then outputError('The package has no build directory.') end
 	record.build = result.outputs.build
 	record.buildPath = result.path
