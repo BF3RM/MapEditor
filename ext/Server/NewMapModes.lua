@@ -13,7 +13,7 @@ local ReadySpawns = require 'ReadySpawns'
 local RushRules = require 'RushRules'
 local Transforms = require 'Transforms'
 
-local Float, Int, Output = PrefabBuilder.Float, PrefabBuilder.Int, PrefabBuilder.Output
+local Float, Int = PrefabBuilder.Float, PrefabBuilder.Int
 local TEAMS = { 'us', 'ru' }
 
 -- The height of the ground of a new map before the author changes it.

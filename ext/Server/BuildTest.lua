@@ -99,8 +99,8 @@ function BuildTest.BuildId(p_Header)
 end
 
 ---AssetServer: the saved project is built, or it is a new map, which the test makes itself. p_Transactions and p_Changes
----are the transaction count and m_Changes right after the save the build came from. p_Request is from UseEditorMap, or
----nil. p_Superbundles are the files { name, toc, sb } of the finished bundles that the build carries.
+---are the transaction count and m_Changes right after the save the build came from. p_Request is Rime's request for a
+---new map as JSON, or nil. p_Superbundles are the files { name, toc, sb } of the finished bundles that the build carries.
 function BuildTest:SetBuild(p_Data, p_Header, p_Transactions, p_Changes, p_Request, p_Superbundles)
 	self.m_Build = {
 		id = BuildTest.BuildId(p_Header),

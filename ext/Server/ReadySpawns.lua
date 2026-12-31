@@ -91,11 +91,10 @@ function ReadySpawns.ProtectionFor(p_Map, p_Object)
 end
 
 function ReadySpawns.ProtectSpawn(p_Spawn, p_Protection)
-	local s_Values = p_Protection.v
-	p_Spawn.SpawnProtectionRadius = s_Values.enemy
-	p_Spawn.SpawnProtectionFriendlyKilledCount = ModeEdits.Whole(s_Values.deaths)
-	p_Spawn.SpawnProtectionFriendlyKilledTime = s_Values.deathTime
-	p_Spawn.SpawnProtectionCheckAllTeams = s_Values.allTeams
+	for _, l_Setting in ipairs(ModeEdits.Protection(p_Protection.v)) do
+		-- A field of an instance has a capital first letter.
+		p_Spawn['S' .. l_Setting[1]:sub(2)] = l_Setting[2]
+	end
 end
 
 ---@param p_Partition table a copy of a prefab

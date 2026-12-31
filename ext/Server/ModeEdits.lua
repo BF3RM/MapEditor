@@ -50,13 +50,23 @@ function ModeEdits.World(p_Partition)
 	}
 end
 
+---The spawn protection of a score rule, flag or base as { field, value } of a spawn, with the field names of records.
+---@param p_Values table its settings
+function ModeEdits.Protection(p_Values)
+	return {
+		{ 'spawnProtectionRadius', p_Values.enemy },
+		{ 'spawnProtectionFriendlyKilledCount', ModeEdits.Whole(p_Values.deaths) },
+		{ 'spawnProtectionFriendlyKilledTime', p_Values.deathTime },
+		{ 'spawnProtectionCheckAllTeams', p_Values.allTeams }
+	}
+end
+
 ---Gives a spawn the protection of a score rule, flag or base.
 ---@param p_Values table its settings
 function ModeEdits:ProtectSpawn(p_Target, p_Values)
-	self:Set(p_Target, { 'spawnProtectionRadius' }, p_Values.enemy)
-	self:Set(p_Target, { 'spawnProtectionFriendlyKilledCount' }, ModeEdits.Whole(p_Values.deaths))
-	self:Set(p_Target, { 'spawnProtectionFriendlyKilledTime' }, p_Values.deathTime)
-	self:Set(p_Target, { 'spawnProtectionCheckAllTeams' }, p_Values.allTeams)
+	for _, l_Setting in ipairs(ModeEdits.Protection(p_Values)) do
+		self:Set(p_Target, { l_Setting[1] }, l_Setting[2])
+	end
 end
 
 -- ---------------------------------------------------------------------------------------------

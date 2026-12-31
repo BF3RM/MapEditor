@@ -594,6 +594,18 @@ function SoundGraph.Copy(p_Game, p_Request, p_Recordings)
 		return s_Layers[p_Id] or Fail('The sound %s has no part %s.', GamePartitions.Root(s_Base).Name, p_Id)
 	end
 
+	local s_Recordings = {}
+
+	for _, l_Change in ipairs(s_Changes) do
+		table.insert(s_Recordings, Layer(l_Change.layer).waves[1])
+
+		if l_Change.wave ~= nil then
+			table.insert(s_Recordings, l_Change.wave)
+		end
+	end
+
+	p_Game:Load(s_Recordings)
+
 	for _, l_Change in ipairs(s_Changes) do
 		local s_Layer = Layer(l_Change.layer)
 		local s_Old = OpenWave(p_Game, s_Layer.waves[1])

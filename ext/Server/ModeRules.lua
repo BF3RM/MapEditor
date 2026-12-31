@@ -77,7 +77,7 @@ end
 ---Sets the time to return in the combat areas of one prefab.
 local function SetReturnTime(p_Edits, p_Border, p_Partition)
 	for l_Id, l_Area in Each(p_Partition, 'CombatAreaTriggerEntityData') do
-		if p_Border.v.team == 'any' or not l_Area.IsTeamSpecific or l_Area.Team == (p_Border.v.team == 'us' and 'Team1' or 'Team2') then
+		if p_Border.v.team == 'any' or not l_Area.IsTeamSpecific or l_Area.Team == ModePrefabs.TEAMS[p_Border.v.team] then
 			p_Edits:Set(ModeEdits.RefIn(p_Partition, l_Id), { 'timeToReturn' }, Whole(p_Border.v.time))
 		end
 	end
