@@ -1,7 +1,7 @@
 -- Prepares a saved project for a playable mod built by Rime: the Rime partitions and the data that the
 -- mod passes to ext/Shared/ProjectLevel.lua.
 --
--- Placed objects become placements, from which Rime builds the level's world. Every editor-authored asset the save
+-- Placed objects become placements, from which ModeBuild makes the level's world parts. Every editor-authored asset the save
 -- carries (project_ebx) becomes its own partition. An object's overrides become its EbxEdits records, which
 -- ProjectLevel writes into a copy of the object's blueprint at level load. The blueprint layer (Apply to Blueprint), vehicle
 -- parts, gameplay edits, connection edits and private surfaces become EbxEdits records of stock containers, which ProjectLevel
@@ -737,6 +737,12 @@ local function VariationName(p_Hash)
 	return s_Variation and s_Variation.name
 end
 
+-- The reference to a variation for the placed object of a new map, or nil for one without a VariationName.
+local function ReferenceToVariation(p_Hash)
+	local s_Variation = p_Hash and InstanceParser:FindVariation(p_Hash)
+	return s_Variation and EbxEdits.Reference(s_Variation)
+end
+
 -- Adds the sub-world that has a variation, by its VariationName.
 local function AddSubWorldOfVariation(p_Name, p_Names)
 	local s_Variation = p_Name and p_Name ~= '' and ResourceManager:SearchForDataContainer(p_Name)
@@ -1296,7 +1302,7 @@ function BuildLevel.PrepareAsset(p_Save, p_Instance)
 end
 
 ---@param p_Save table the project that was just saved, as ProjectManager:OnRequestProjectData exports it
----@return table|nil result { name, superbundle, partitions, level, world, terrain, data, where, report }. level is the
+---@return table|nil result { name, superbundle, partitions, level, subBundles, terrain, data, where, report }. level is the
 ---request for the map of a project that began with New map (MapProject). AddModes completes it.
 ---@return string[]|nil problems every reason the project cannot be built
 function BuildLevel.Prepare(p_Save)
@@ -1499,7 +1505,7 @@ function BuildLevel.Prepare(p_Save)
 				local s_IsInMode = IsInMode(s_Needed)
 				table.insert(s_IsInMode and s_ModePlacements or s_Placements, { id = s_Guid, blueprint = BlueprintOf(l_Saved),
 					transform = TransformList(l_Saved.transform), excluded = s_Disabled,
-					variation = s_Map and (l_Saved.variation or 0) or nil })
+					variation = s_Map and ReferenceToVariation(l_Saved.variation) or nil })
 				s_Placed[s_Guid] = tostring(l_Saved.name)
 				s_PlacedInMode[s_Guid] = s_IsInMode and s_Placed[s_Guid] or nil
 				table.insert(s_Rods, { id = s_Guid, variation = s_Variation, guid = s_Records and s_Guid,
@@ -1833,23 +1839,18 @@ function BuildLevel.Prepare(p_Save)
 		return #p_List > 0 and p_List or nil
 	end
 
-	local s_World = {
-		placements = Filled(s_Placements),
-		mode = s_Data.subWorld and {
-			placements = Filled(s_ModePlacements), partitions = Filled(s_ModePartitions), bundles = Filled(s_ModeBundles) }
-	}
-
 	-- For AddModes.
 	local s_Modes = nil
 	if s_Map ~= nil then
-		s_Modes = MapProject.ModeRequest(s_Map, s_Map.level, s_Ready,
+		s_Modes = MapProject.ModeRequest(s_Map, s_Map.level, s_Placements, s_Ready,
 			EbxEdits.Reference(ResourceManager:SearchForDataContainer(SharedUtils:GetLevelName())))
-	elseif #s_Rules > 0 or #s_Ready > 0 then
+	else
 		local s_Component = MinimapData.Component()
 		local s_Frame = s_Component and MinimapData.Frame(s_Component)
 		s_Modes = {
-			level = SharedUtils:GetLevelName(), mode = s_Header.gameModeName, rules = s_Rules, levelObjects = s_LevelReady, objects = s_ModeReady,
-			name = s_ProjectBundle, center = s_Frame and { s_Frame.x, s_Frame.z }, size = s_Frame and s_Frame.size
+			level = SharedUtils:GetLevelName(), mode = s_Header.gameModeName, rules = s_Rules, placements = s_Placements,
+			modePlacements = s_ModePlacements, levelObjects = s_LevelReady, objects = s_ModeReady, name = s_ProjectBundle,
+			center = s_Frame and { s_Frame.x, s_Frame.z }, size = s_Frame and s_Frame.size
 		}
 	end
 
@@ -1866,7 +1867,9 @@ function BuildLevel.Prepare(p_Save)
 		objects = s_ObjectBundle,
 		level = s_Level,
 		levels = s_Levels,
-		world = next(s_World) and s_World,
+		subBundles = s_Data.subWorld and { {
+			name = 'win32/' .. s_Data.subWorld.bundle, partitions = Filled(s_ModePartitions), bundles = Filled(s_ModeBundles)
+		} },
 		modes = s_Modes,
 		terrain = s_Terrain,
 		images = #s_Images > 0 and s_Images or nil,
@@ -1908,8 +1911,8 @@ local function AddBlueprints(p_Data, p_Partitions)
 	end
 end
 
----Completes a build of Prepare with the game modes of a new map, or with the ready-made objects of a map of the game and what they
----change in the game's own data.
+---Completes a build of Prepare with the placed objects, and with a new map and its game modes, or the ready-made objects of a map of
+---the game and what they change in the game's own data.
 ---@param p_EditorMap string the name of the level in the editor
 ---@param p_Done function (problem, test) problem is nil, or why the build cannot go on. test is the request that makes a new map for
 ---Test Build.
@@ -1950,8 +1953,8 @@ function BuildLevel.AddModes(p_Build, p_EditorMap, p_Done)
 
 		ModeBuild.Add(p_Build, p_Made)
 
-		AddBlueprints(p_Build.data, p_Made.level)
-		AddBlueprints(p_Build.data.subWorld, p_Made.mode)
+		AddBlueprints(p_Build.data, p_Made.level.prefabs)
+		AddBlueprints(p_Build.data.subWorld, p_Made.mode.prefabs)
 
 		-- A project can have a superbundle only for the pictures of borders.
 		if p_Build.borders ~= nil then

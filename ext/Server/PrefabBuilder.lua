@@ -51,7 +51,6 @@ local START = {
 		AttenuationOffset = 0, EnlightenColorScale = BLACK, ParticleColorScale = BLACK, TranslucencyDistortion = 0, TranslucencyPower = 0
 	},
 	SpotLightEntityData = { AttenuationOffset = 0, EnlightenColorScale = BLACK, OrthoHeight = 0, OrthoWidth = 0, ParticleColorScale = BLACK },
-	VehicleSpawnReferenceObjectData = { EnterRestriction = 'EntryEnterRestriction_NoRestriction', MaxCount = 0 },
 	VolumeVectorShapeData = { Tension = 0 }
 }
 

@@ -87,7 +87,7 @@ The server and each player run the logic on their own. A player who joins while 
 
 `ext/Server/MapProject.lua` owns the map of the current project.
 
-1. `NewMapModes.lua` makes the game modes, see [Game modes](#game-modes). Their partitions go to Rime with a short request (`create_level`, the job of the same name in VU's asset compiler). Rime returns two superbundles: `Levels/NAME/NAME` with the complete level, and `Chunks/NAME` with the fine parts of the terrain, which the game streams while a player moves.
+1. `NewMapLevel.lua` makes the level, its ground and its light, `NewMapModes.lua` the game modes, see [Game modes](#game-modes). Their partitions go to Rime with a request (`create_level`, the job of the same name in VU's asset compiler). Rime makes the terrain, copies what the partitions refer to, and returns two superbundles: `Levels/NAME/NAME` with the complete level, and `Chunks/NAME` with the fine parts of the terrain, which the game streams while a player moves.
 2. The project gets one record with the request and the four files (`.toc` and `.sb` of both) of the asset compiler's store (`MapProjectRecords` in `GameplayProject.lua`). An export has the record without the files. If the files are missing when a project loads, for example after an import, `MakeMissing` makes them again first.
 3. `StagedBundles` stages both superbundles on the server and sends them to every player. The level changes when all of them have it. A player who joins later gets it before the level's bundles load.
 
@@ -97,9 +97,17 @@ Two maps therefore have the same bundle names. The game takes a bundle from the 
 
 Making a map again keeps the ids of its objects. A change in Map Settings makes the level again, saves the project and loads it. It is not an undo step.
 
+### The level
+
+The settings of the level and the materials of its ground come from Operation Firestorm (`levels/mp_012`), the light, sky and exposure from the day of Kharg Island as one set (`levels/mp_018/lighting/ve_mp018_night`). The objects, the ground and the minimap pictures of Operation Firestorm are not used. The minimap has three small black pictures, so that MapEditor can put others in their place while the level runs.
+
+The light in the shade is `SkyColor` (surfaces that look up) and `GroundColor` (surfaces that look down) of the outdoor light. The maps of the game get it from Enlighten, which needs data calculated for all objects of a map. Without it, objects also have no reflections of their surroundings.
+
+`PlacedObjects.lua` puts the placed objects into world parts, with at most 250 in each. A level of the game gets its placed objects from it in the same form.
+
 ### Game modes
 
-`NewMapModes.lua` has a table with the modes. `ModeBuild.lua` puts them into the request, and Rime only writes them. Each one is a sub-world with a bundle of its own, which the level loads when the server starts the mode.
+`NewMapModes.lua` has a table with the modes. `ModeBuild.lua` puts them into the request. Each one is a sub-world with a bundle of its own, which the level loads when the server starts the mode.
 
 | Mode | At the start | A round ends when |
 | --- | --- | --- |

@@ -8,6 +8,7 @@ local GamePartitions = require 'GamePartitions'
 local ModeBorders = require 'ModeBorders'
 local ModeEdits = require 'ModeEdits'
 local ModePrefabs = require 'ModePrefabs'
+local PlacedObjects = require 'PlacedObjects'
 local PrefabBuilder = require 'PrefabBuilder'
 local ReadyAreas = require 'ReadyAreas'
 local ReadyProps = require 'ReadyProps'
@@ -36,26 +37,10 @@ function ReadyPrefabs.SpawnsOf(p_Map, p_Parent)
 	return s_Spawns
 end
 
----A vehicle that both teams can take, with the values of the neutral vehicles in the levels of the game. The client crashes on a
----vehicle that a plain ReferenceObjectData made.
-local function VehicleSpawn()
-	local s_Still = Transforms.New(0, 0, 0, 0)
-
-	return {
-		['$type'] = 'VehicleSpawnReferenceObjectData', AirdropTransform = s_Still, AirDropCarrierTransform = s_Still,
-		ControllableInput = s_Still, ControllableTransform = s_Still, Team = ModePrefabs.NEUTRAL, Enabled = true, AutoSpawn = true,
-		InitialAutoSpawn = true, SpawnDelay = 30, MaxCountSimultaneously = 1, SpawnAreaRadius = 2.5, SpawnProtectionRadius = 20,
-		SpawnProtectionFriendlyKilledTime = 30, SpawnProtectionCheckAllTeams = true, ClearBangersOnSpawn = true,
-		TakeControlOnTransformChange = true, ReturnControlOnIdle = true, OnlySendEventForHumanPlayers = true, UseAsSpawnPoint = true,
-		TimeUntilAbandoned = 10, TimeUntilAbandonedIsDestroyed = 10, BotBailOutDelay = 0.5, RespawnRange = 15, KeepAliveRadius = 20,
-		AffectedByImpulse = true
-	}
-end
-
 ---A vehicle or gun.
 local function Vehicle(p_Map, p_Object)
 	local s_Values = p_Object.v
-	local s_Vehicle = VehicleSpawn()
+	local s_Vehicle = PlacedObjects.VehicleSpawn()
 	s_Vehicle.Team = TeamOf(p_Object)
 	s_Vehicle.LockedTeam = s_Vehicle.Team ~= ModePrefabs.NEUTRAL
 	s_Vehicle.BlueprintTransform, s_Vehicle.Blueprint = p_Map:At(p_Object), p_Map:Asset(p_Object.asset)

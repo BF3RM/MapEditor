@@ -211,12 +211,11 @@ local function buildObjects(build)
 	submitLevelBuild(json.encode(build))
 end
 
--- The build is what Test Build plays from now on. report is Rime's, or nil.
-local function setTestBuild(report)
+-- The build is what Test Build plays from now on.
+local function setTestBuild()
 	local build = levelBuild
 	levelBuild = nil
-	BuildTest:SetBuild(BuildTest.WithWorld(build.data, report), build.header, build.transactions, build.changes, build.request,
-		build.superbundles)
+	BuildTest:SetBuild(build.data, build.header, build.transactions, build.changes, build.request, build.superbundles)
 end
 
 -- Gives a prepared build to Rime.
@@ -305,7 +304,6 @@ NetEvents:Subscribe('ProjectManager:Build', function(player, name, isForTest, in
 	if reason then projectResult(player, 'error', reason:sub(1, 4000), nil, retry) end
 end)
 
--- Rime's report gives the world identifiers that Test Build needs as well as the mod.
 local function finishLevelBuild(result)
 	if result.status ~= 200 then
 		failLevelBuild(result.message or 'The build failed.', result.status == 503)
@@ -315,7 +313,7 @@ local function finishLevelBuild(result)
 	if build.instance then
 		levelBuild = nil
 	else
-		setTestBuild(result.report)
+		setTestBuild()
 		LevelLight:Built(build, result.path)
 		build.where = build.where .. '\nChoose Test Build to try it in this level.'
 	end

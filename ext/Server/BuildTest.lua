@@ -98,12 +98,6 @@ function BuildTest.BuildId(p_Header)
 	return tostring(math.tointeger(p_Header.timeStamp) or p_Header.timeStamp)
 end
 
----The data of a build with the identifiers that Rime's report gives the placed objects.
-function BuildTest.WithWorld(p_Data, p_Report)
-	local s_World = p_Report and AssetCompiler:JsonFields(p_Report, { 'world' }).world
-	return s_World and s_World ~= 'null' and AssetCompiler:JsonWith(p_Data, { world = s_World }) or p_Data
-end
-
 ---AssetServer: the saved project is built, or it is a new map, which the test makes itself. p_Transactions and p_Changes
 ---are the transaction count and m_Changes right after the save the build came from. p_Request is from UseEditorMap, or
 ---nil. p_Superbundles are the files { name, toc, sb } of the finished bundles that the build carries.
@@ -267,9 +261,6 @@ function BuildTest:SendMap(p_Result)
 		self:SendStatus(nil, 'error', 'Couldn\'t make the map for the test: ' .. tostring(p_Result.message))
 		return
 	end
-
-	-- The identifiers come from the name of the map, so those of the build do not fit here.
-	self.m_Build.data = BuildTest.WithWorld(self.m_Build.data, p_Result.report)
 
 	local s_Files = p_Result.outputs
 	local s_Data = self:UseBundles(MapProject.Superbundles(s_Files, 'the build'))

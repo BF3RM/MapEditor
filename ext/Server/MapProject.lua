@@ -1,5 +1,5 @@
 ---@class MapProject
----The level of a project that began with New map. Rime makes the whole level from a short request (create_level).
+---The level of a project that began with New map. ModeBuild makes its partitions, and Rime the ground and the files (create_level).
 ---While the author edits it, the level is always Levels/EditorMap/EditorMap, because the server takes only the levels
 ---that were in its list when it started. Build gives the level the name that the author chose.
 ---
@@ -64,13 +64,11 @@ function MapProject.Superbundles(p_Files, p_Label)
 	}
 end
 
----Rime's request for the level.
+---Rime's request for the level. ModeBuild adds what it is made from.
 ---@param p_Level string the name of the level
 function MapProject:Request(p_Map, p_Level)
 	return {
-		id = p_Map.id,
 		level = p_Level,
-		title = p_Map.title,
 		width = p_Map.width,
 		length = p_Map.length
 	}
@@ -78,10 +76,12 @@ end
 
 ---What ModeBuild.Make needs for the level.
 ---@param p_Level string the name of the level
+---@param p_Placements table[] its placed objects
 ---@param p_Objects table[] its ready-made objects
-function MapProject.ModeRequest(p_Map, p_Level, p_Objects, p_Data)
+function MapProject.ModeRequest(p_Map, p_Level, p_Placements, p_Objects, p_Data)
 	return {
-		id = p_Map.id, level = p_Level, width = p_Map.width, length = p_Map.length, modes = p_Map.modes, objects = p_Objects, data = p_Data
+		id = p_Map.id, level = p_Level, title = p_Map.title, width = p_Map.width, length = p_Map.length, modes = p_Map.modes,
+		placements = p_Placements, objects = p_Objects, data = p_Data
 	}
 end
 
@@ -378,7 +378,7 @@ function MapProject:Make(p_Player, p_Map, p_Save, p_Done)
 	end
 
 	BuildLevel.ReadModes(function(p_Game)
-		return ModeBuild.Make(p_Game, MapProject.ModeRequest(p_Map, EDITOR_MAP, {}))
+		return ModeBuild.Make(p_Game, MapProject.ModeRequest(p_Map, EDITOR_MAP, {}, {}))
 	end, function(p_Problem, p_Modes)
 		if p_Problem ~= nil then
 			Fail(p_Problem)
