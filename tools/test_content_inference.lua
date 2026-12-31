@@ -1,7 +1,7 @@
 -- From the editor root, run vu-devenv/tools/lua54 tools/test_content_inference.lua.
 local function noop() end
 Logger = function() return { Write = noop, Warning = noop, Error = noop } end
-Hooks, Events = { Install = noop }, { Subscribe = noop }
+Hooks, Events = { Install = noop }, { Subscribe = noop, Dispatch = noop }
 ResourceCompartment = { ResourceCompartment_Game = 3 }
 ME_CONFIG = { CONTENT_PACKS = { "RealityMod" } }
 function class()

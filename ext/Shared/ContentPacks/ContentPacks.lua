@@ -79,6 +79,7 @@ function ContentPacks:__init()
 	self.m_PackModes = {}
 	self.m_RuntimePaths = {}
 	Events:Subscribe("CLL:MapGameModePaths", self, self.OnMapGameModePaths)
+	Events:Dispatch("RM:RequestMapGameModePaths") -- Reality Mod sends them once when it starts, which can be before us
 	self.m_Common = {}
 	self.m_Active = {}             -- level, level+mode and mode configs of every pack, for this level
 	self.m_CommonMounted = {}

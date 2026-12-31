@@ -1,7 +1,7 @@
 -- Run by test_release.py in an unpacked release: lua release_overlap_test.lua complete|missing
 local function noop() end
 Logger = function() return { Write = noop, Warning = noop, Error = noop } end
-Hooks, Events = { Install = noop }, { Subscribe = noop }
+Hooks, Events = { Install = noop }, { Subscribe = noop, Dispatch = noop }
 ResourceCompartment = { ResourceCompartment_Game = 3 }
 SharedUtils = { IsClientModule = function() return false end }
 ResourceManager = { MountSuperBundle = noop, UnmountSuperBundle = noop, AlwaysClearGameCompartment = noop }
