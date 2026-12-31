@@ -98,6 +98,26 @@ Events:Subscribe('MapEditor:LiveModels', function(message)
 	reply('models', result)
 end)
 
+-- { id, guid } of an object. The answer is { names }, each texture parameter of its entities once.
+Events:Subscribe('MapEditor:TextureParameters', function(message)
+	local request = json.decode(message)
+	local gameObject = GameObjectManager:GetGameObject(request.guid)
+	local seen, names = {}, {}
+
+	for _, gameEntity in pairs(gameObject and gameObject.gameEntities or {}) do
+		local entity = FindClientEntity(gameEntity)
+		for _, name in ipairs(entity and ClientUtils:GetTextureParameters(entity) or {}) do
+			if not seen[name] then
+				seen[name] = true
+				names[#names + 1] = name
+			end
+		end
+	end
+
+	table.sort(names)
+	WebUpdater:Reply(request.id, { names = names })
+end)
+
 Events:Subscribe('MapEditor:LiveDraw', function(message)
 	cancelDraw()
 	local target = json.decode(message)

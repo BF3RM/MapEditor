@@ -10,15 +10,6 @@ function SelectionCollision:__init()
 	self.m_Drawn = {}
 end
 
----@return Entity|nil
-local function FindVehicle(p_NetworkId)
-	for _, l_Vehicle in ipairs(EntitiesOfType('ClientVehicleEntity')) do
-		if l_Vehicle.bus.networkId == p_NetworkId then
-			return l_Vehicle
-		end
-	end
-end
-
 ---The lines already have the scale of the collision, which is negative on the left axis for each mirrored place.
 local function WithoutScale(p_Place)
 	local s_Side = p_Place.left:Cross(p_Place.up):Dot(p_Place.forward) < 0 and -1 or 1
@@ -30,11 +21,7 @@ end
 ---The lines are in the axes of the entity and already have the scale of the collision, so they are made once for each spawn.
 ---@return table|nil nothing for an entity that is not on the client, no lines for one without a collision
 local function Create(p_GameEntity)
-	local s_Entity = p_GameEntity.entity
-
-	if s_Entity == nil and p_GameEntity.networkId ~= nil then
-		s_Entity = FindVehicle(p_GameEntity.networkId)
-	end
+	local s_Entity = FindClientEntity(p_GameEntity)
 
 	if s_Entity == nil then
 		return nil

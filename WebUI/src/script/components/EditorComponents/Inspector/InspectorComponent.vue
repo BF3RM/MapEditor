@@ -215,6 +215,20 @@
 						</div>
 					</div>
 
+					<div v-if="shows('Texture parameters', ['OverrideTexture'])" class="section">
+						<div
+							class="section-head"
+							title="Names for ClientUtils:OverrideTexture"
+							@click="toggle('textureParameters')"
+						>
+							<span class="fx-caret" :class="{ open: !collapsed.textureParameters }"></span>
+							Texture parameters
+						</div>
+						<div v-if="!collapsed.textureParameters" class="section-body">
+							<texture-parameters :key="objectGuid" :guid="objectGuid" />
+						</div>
+					</div>
+
 					<div class="section">
 						<div class="section-head" @click="toggle(propertiesSection)">
 							<span class="fx-caret" :class="{ open: !collapsed[propertiesSection] }"></span>
@@ -311,6 +325,7 @@ import { missingNameOf, missingVariationOf, missingVariations } from '@/script/m
 import { importVariation, OtherVariation, variationsInGame } from '@/script/modules/OtherVariations';
 import { errorText, getFilename } from '@/script/modules/Utils';
 import MaterialInspector from './MaterialInspector.vue';
+import TextureParameters from './TextureParameters.vue';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from './EBXComponents/ReferenceProperty.vue';
 import ReadyDetails from '../ReadyDetails.vue';
@@ -340,6 +355,7 @@ const NOT_ASKED: OtherLevels = { variations: null, isSearching: false, importing
 		ArrayProperty,
 		ReferenceProperty,
 		MaterialInspector,
+		TextureParameters,
 		ReadyDetails,
 		Promised,
 		Search
@@ -405,6 +421,7 @@ export default class InspectorComponent extends EditorComponent {
 		behavior: false,
 		prefab: false,
 		materials: false,
+		textureParameters: true,
 		properties: false,
 		vehicleProperties: true,
 		advanced: true

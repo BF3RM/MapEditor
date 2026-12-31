@@ -242,6 +242,20 @@ function EntitiesOfType(p_Type)
 	return s_Entities
 end
 
+---The client has no handle for a vehicle that the server made, so it finds that one by its network id.
+---@return Entity|nil nothing for an entity that is not on the client
+function FindClientEntity(p_GameEntity)
+	if p_GameEntity.entity ~= nil or p_GameEntity.networkId == nil then
+		return p_GameEntity.entity
+	end
+
+	for _, l_Vehicle in ipairs(EntitiesOfType('ClientVehicleEntity')) do
+		if l_Vehicle.bus.networkId == p_GameEntity.networkId then
+			return l_Vehicle
+		end
+	end
+end
+
 function h()
 	local p_Vars = { "A", "B", "C", "D", "E", "F", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" }
 	return p_Vars[math.floor(MathUtils:GetRandomInt(1, 16))] .. p_Vars[math.floor(MathUtils:GetRandomInt(1, 16))]
