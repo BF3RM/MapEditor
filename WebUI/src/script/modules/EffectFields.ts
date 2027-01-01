@@ -55,6 +55,15 @@ export const emitterGroups: FieldGroup[] = [
 			{ type: 'UpdateTransparencyData', field: '', label: 'Opacity' },
 			{ type: 'SpawnAnimationData', field: 'AnimationSpeed', label: 'Picture speed', step: 0.1, min: 0 }
 		]
+	},
+	{
+		label: 'Fade',
+		fields: [
+			{ type: 'EmitterTemplateData', field: 'CullFadeNearDistance', label: 'Near distance', unit: 'm', step: 0.1, min: 0 },
+			{ type: 'EmitterTemplateData', field: 'CullFadeNearRange', label: 'Near length', unit: 'm', step: 0.1, min: 0 },
+			{ type: 'EmitterTemplateData', field: 'CullFadeFarDistance', label: 'Far distance', unit: 'm', step: 0.1, min: 0 },
+			{ type: 'EmitterTemplateData', field: 'CullFadeFarRange', label: 'Far length', unit: 'm', step: 0.1, min: 0 }
+		]
 	}
 ];
 
@@ -72,8 +81,9 @@ export interface FoundField {
 }
 
 export function fieldsOf(emitter: Emitter, group: FieldGroup): FoundField[] {
+	const records: Processor[] = [emitter.template, ...emitter.processors];
 	return group.fields.flatMap((info) =>
-		emitter.processors
+		records
 			.filter(({ type, pre }) => type === info.type && (info.field || pre))
 			.map((processor) => ({ info, processor }))
 	);
