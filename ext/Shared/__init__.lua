@@ -1,6 +1,7 @@
 ---@class MapEditorShared
 MapEditorShared = class 'MapEditorShared'
 
+require "__shared/Util/KeepLists"   -- first: it replaces `pairs` for every module below
 require "__shared/Config"
 require "__shared/Util/LoadProfile"   -- first after Config: it wraps Events/Hooks for every module below
 require "__shared/Util/Logger"

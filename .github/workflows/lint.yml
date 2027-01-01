@@ -113,6 +113,8 @@ jobs:
         run: lua5.4 tools/e2e/server/part_delete_test.lua
       - name: Content mod test (tools/level.py build's content mod, its LoadBundles hook under Lua)
         run: python3 tools/e2e/server/content_mod_test.py
+      - name: Keep lists test (a game list stays alive during a `pairs` loop)
+        run: lua5.4 tools/e2e/server/keep_lists_test.lua
       - name: Mesh budget test (content packs count towards what a client can hold)
         run: lua5.4 tools/e2e/server/mesh_budget_test.lua
       - name: Content pack tests (mod.json lists only superbundles that are committed)
