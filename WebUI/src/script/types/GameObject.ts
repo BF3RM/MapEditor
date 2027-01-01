@@ -555,11 +555,8 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		for (const override of Object.values(this.overrides)) {
 			mergeOverride(out, override, isPrintable);
 		}
-		console.log(out);
-		if (this.blueprintCtrRef.typeName === 'PrefabBlueprint') {
-			return out.objects;
-		}
-		return out.object;
+		// A prefab (PrefabBlueprint, SpatialPrefabBlueprint, ...) has `objects`, any other blueprint one `object`.
+		return out.objects || out.object;
 	}
 
 	public isSelectableWithRaycast(): boolean {

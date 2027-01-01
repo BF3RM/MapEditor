@@ -97,6 +97,8 @@ jobs:
         run: lua5.4 tools/e2e/server/selectable_test.lua
       - name: Asset partition test (the inspector shows an asset that was made in the editor)
         run: lua5.4 tools/e2e/server/asset_partition_test.lua
+      - name: Sound edit test (the page gets the volume of a sound, an edit finds the placed sound)
+        run: lua5.4 tools/e2e/server/sound_edit_test.lua
       - name: Reference override test (a reference set back is not saved)
         run: lua5.4 tools/e2e/server/reference_override_test.lua
       - name: Enum edit test
