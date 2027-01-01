@@ -320,6 +320,12 @@ def main():
             {'blueprintCtrRef': {'partitionGuid': TB.upper()}, 'variation': 12345, 'isDeleted': True}]})
         check('the placed (blueprint, variation) pairs: each once, a plain placement @0, none deleted',
               pv == [TB + '@0', TB + '@2888823937', TB + '@3553520786'], pv)
+        SOUND = 'aaaaaaaa-0000-5000-8000-00000000000a'
+        pv = content_mod.variations({
+            'data': [{'blueprintCtrRef': {'partitionGuid': SOUND.upper()}}, {'blueprintCtrRef': {'partitionGuid': TB}}],
+            'ebx': [{'name': 'MapEditorAssets/Sound', 'partition': {'$guid': SOUND.upper()}},
+                    {'name': 'objects/tree', 'partition': {'$guid': TB}}]})
+        check('an asset made in the editor is not looked for in the game', pv == [TB + '@0'], pv)
         check_log = ('MISSING objects/vegetation/treebeech_m_02_cluster/treebeech_m_02_cluster@3553520786: 1 of 1 key(s) unbound here; '
                      'bound in levels/xp3_alborz/xp3_alborz/meshvariationdb_win32\n'
                      'check_placed_variations: 2 pair(s) against 3 database(s); 1 bound, 1 missing (another level binds them), 0 bound nowhere.\n')

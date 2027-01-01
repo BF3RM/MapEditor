@@ -149,11 +149,13 @@ def variations(save):
     left out. A placement without a variation is placed plainly, @0: a blueprint the level's own bundles carry (so
     the closure adds no database entry for it) can still have a mesh no database loaded with the level binds plainly
     (XP5_002 placed missilecontainer_01, flatbedtrailer_01 and metalstack_01 so, and the client died drawing them at
-    0x017DA96F)."""
+    0x017DA96F). An asset made in the editor is left out: the save carries its partition, the game has none."""
+    assets = {str((e.get('partition') or {}).get('$guid') or '').lower() for e in save.get('ebx') or []
+              if str(e.get('name')).startswith('MapEditorAssets/')}
     out = set()
     for obj in save.get('data') or []:
         g, v = (obj.get('blueprintCtrRef') or {}).get('partitionGuid'), obj.get('variation')
-        if isinstance(g, str) and g and not obj.get('isDeleted'):
+        if isinstance(g, str) and g and g.lower() not in assets and not obj.get('isDeleted'):
             out.add('%s@%d' % (g.lower(), (v if isinstance(v, int) else 0) & 0xffffffff))
     return sorted(out)
 
