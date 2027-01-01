@@ -111,6 +111,12 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 		prefab?: IPrefabTag
 	) {
 		super();
+		// The inspector and the overrides panel keep the selected object in their Vue data, and Vue makes everything
+		// it finds in an object's enumerable properties reactive. Through these two it found every object of the
+		// level, hundreds of MB for one click.
+		for (const link of ['parent', 'children']) {
+			Object.defineProperty(this, link, { enumerable: false });
+		}
 		this.guid = guid;
 		this.name = name;
 		this.transform = transform;

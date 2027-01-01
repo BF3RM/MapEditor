@@ -67,6 +67,8 @@ jobs:
         run: diff <(sed 's/^\tLOGGER_ENABLED = true,/\tLOGGER_ENABLED = false,/' ext/Shared/Config.lua) ext/Shared/Config.release.lua
       - name: Level group test (a big group of a level cannot be placed, everything else can)
         run: lua5.4 tools/e2e/server/level_group_test.lua
+      - name: Gameplay objects test (soldiers, weapons and bullets are not collected)
+        run: lua5.4 tools/e2e/server/gameplay_objects_test.lua
       - name: Undelete test (undo of a delete keeps the object's place in the saved order)
         run: lua5.4 tools/e2e/server/undelete_order_test.lua
       - name: Marker list test (gameplay objects that crash the game are placed as markers)

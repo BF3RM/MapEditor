@@ -29,7 +29,6 @@ function EditorEntity:OnDestroyed()
 	self.entity = nil
 
 	-- The instanceId is the entity's address, the next entity can get the same one from now on.
-	GameObjectManager.m_PendingEntities[self.instanceId] = nil
 	GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
 	GameObjectManager.m_EntityOwners[self.instanceId] = nil
 end
@@ -177,7 +176,6 @@ function EditorEntity:Destroy()
 
 		if not s_TypeOk then
 			self.entity = nil
-			GameObjectManager.m_PendingEntities[self.instanceId] = nil
 			GameObjectManager.m_ProcessedEntities[self.instanceId] = nil
 			return
 		end
@@ -196,7 +194,6 @@ function EditorEntity:Destroy()
 		end
 	end
 
-	GameObjectManager.m_PendingEntities[self.instanceId] = nil
 	-- Also forget it as PROCESSED. That table is otherwise append-only, and the create hook skips
 	-- any entity whose instanceId it has already seen — so once entities are genuinely destroyed
 	-- (rather than just disabled) a recycled instanceId would make the hook silently drop the new

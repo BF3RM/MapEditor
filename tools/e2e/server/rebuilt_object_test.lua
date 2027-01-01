@@ -27,6 +27,7 @@ function GenerateTempGuid() return "temp" .. math.random(1e9) end
 function CtrRef(p_Value) p_Value.GetTable = function(p_Self) return p_Self end return p_Value end
 function GameObjectParentData(p_Value) return CtrRef(p_Value) end
 function LinearTransform(p_Value) return p_Value end
+debug.setmetatable(0, { __index = { Clone = function(p_Value) return p_Value end } }) -- a transform is a number here
 function ToLocal(p_World, p_Parent) return p_World - p_Parent end
 function GetLength() return 0 end
 Events, NetEvents, ShellPool, VehiclePreview, LevelInjector = s_Noop, s_Noop, s_Noop, s_Noop, s_Noop

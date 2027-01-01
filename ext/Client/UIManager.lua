@@ -251,8 +251,9 @@ function UIManager:OnUpdateInput(p_Delta)
 	-- mode; it dispatches 'MapEditor:EnableFreeCamMovement'. We only handle the UP
 	-- here, because by then the game owns the mouse again.)
 
-	-- We let go of right mouse button. Activate the UI again.
-	if InputManager:WentMouseButtonUp(InputDeviceMouseButtons.IDB_Button_1) then
+	-- We let go of right mouse button. Activate the UI again. Only in the editor: in the game this is
+	-- the aim button, and taking the mouse there left the player unable to aim or shoot again.
+	if self.m_ActiveMode == EditorMode.Editor and InputManager:WentMouseButtonUp(InputDeviceMouseButtons.IDB_Button_1) then
 		self:DisableFreeCamMovement()
 	end
 end

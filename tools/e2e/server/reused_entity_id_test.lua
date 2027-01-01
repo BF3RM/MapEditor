@@ -214,9 +214,4 @@ GameObjectManager:DeleteGameObject("COPY-3")
 Check("a click finds the object that has the id now", GameObjectManager.m_EntityOwners[3946333200] == GameObjectManager:GetGameObject("COPY-4"))
 Check("deleting the older object leaves the newer one", m_Next.visible and GameObjectManager.m_ProcessedEntities[3946333200])
 
--- An entity that still exists keeps waiting for its object
-local m_Waiting = CreateEntity(3946333488, Data("BulletEntityData", "bullet"), At(0))
-CreateEntity(3946333632, Data("BulletEntityData", "bullet"), At(0)):EngineDestroy()
-Check("living entity is still pending", GameObjectManager.m_PendingEntities[3946333488].entity == m_Waiting)
-
 os.exit(m_Failed == 0 and 0 or 1)

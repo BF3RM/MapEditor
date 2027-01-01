@@ -17,9 +17,6 @@ export class FrostbiteDataManager {
 	public InterfaceIDs = new Dictionary<string, string>();
 	public partitionGuids = new Dictionary<string, FBPartition>();
 
-	private files = new Dictionary<string, any>();
-	private data: JSZip;
-
 	constructor() {
 		this.superBundles.setValue(
 			'all',
@@ -29,8 +26,6 @@ export class FrostbiteDataManager {
 				bundleCount: 0
 			})
 		);
-
-		this.data = new JSZip();
 
 		signals.editor.Initializing.connect(this._onEditorInitializing.bind(this));
 		signals.editor.Ready.connect(this._onEditorReady.bind(this));
@@ -47,8 +42,7 @@ export class FrostbiteDataManager {
 				throw err; // or handle err
 			}
 			JSZip.loadAsync(data).then((zip) => {
-				scope.data = zip;
-				scope._ExtractFiles();
+				scope._ExtractFiles(zip);
 			});
 		});
 	}
@@ -69,29 +63,22 @@ export class FrostbiteDataManager {
 		 */
 	}
 
-	public _ExtractFiles() {
-		if (this.data === null) {
-			return false;
-		}
-		Object.keys(this.data.files).forEach((fileNameJson) => {
+	public _ExtractFiles(zip: JSZip) {
+		Object.keys(zip.files).forEach((fileNameJson) => {
 			// Add filetype check here maybe?
 			const fileName = fileNameJson.replace('.json', '');
-			// @ts-ignore
-			this.data
-				.file(fileNameJson)
+			zip.file(fileNameJson)!
 				.async('string')
 				.then((text) => {
-					this.files.setValue(fileName.toLowerCase(), JSON.parse(text));
 					window.vext.SetLoadingInfo('Loading ' + fileName);
-					this._HandleFile(fileName.toLowerCase());
+					this._HandleFile(fileName.toLowerCase(), JSON.parse(text));
 				});
 		});
 	}
 
-	public async _HandleFile(fileName: string) {
-		fileName = fileName.toLowerCase();
+	// Only the partitions and superbundles made from the file are kept, not the file itself (53 MB).
+	public async _HandleFile(fileName: string, file: any) {
 		const scope = this;
-		const file = this.files.getValue(fileName);
 		Object.keys(file).forEach((entryName) => {
 			const entry = file[entryName];
 			switch (fileName) {
