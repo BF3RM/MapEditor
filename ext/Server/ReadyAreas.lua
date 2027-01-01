@@ -219,13 +219,18 @@ local LOOKS = {
 ---The fog of a zone, with the curves and colors of its look.
 local function FogLook(p_Object)
 	local s_Values = p_Object.v
+	local s_Glow = s_Values.glowColor
 	local s_Fog = {
 		['$type'] = 'FogComponentData', IndexInBlueprint = 0, Transform = Transforms.New(0, 0, 0, 0), Realm = 'Realm_Client', Enable = true,
 		FogDistanceMultiplier = 1, FogGradientEnable = true, Start = s_Values.from, End = s_Values.to,
 		Curve = Curve(0.477, -1.269, 1.281, -0.021), FogColorEnable = true, FogColorStart = s_Values.from, FogColorEnd = s_Values.to,
 		FogColorCurve = Curve(0.204, 0.044, 0.112, 0.006), FogColor = { x = 0.227, y = 0.422, z = 0.548 },
 		TransparencyFadeEnd = 1000, TransparencyFadeClamp = 1, HeightFogEnable = true, HeightFogAltitude = p_Object.y,
-		HeightFogDepth = s_Values.h, HeightFogVisibilityRange = 100, IsEventConnectionTarget = PrefabBuilder.NOBODY,
+		HeightFogDepth = s_Values.h, HeightFogVisibilityRange = s_Values.view, HeightFogStrength = s_Values.haze,
+		ForwardLightScatteringStrength = s_Values.glow, ForwardLightScatteringColor = { x = s_Glow[1], y = s_Glow[2], z = s_Glow[3] },
+		ForwardLightScatteringPhaseG = 0.8, ForwardLightScatteringPresence = 1, ForwardLightScatteringExtinction = 15,
+		ForwardLightScatteringSmoothness = 1, ForwardLightScatteringMaxBlurLength = 0.25,
+		ParticleFogEnable = s_Values.particles, IsEventConnectionTarget = PrefabBuilder.NOBODY,
 		IsPropertyConnectionTarget = PrefabBuilder.NOBODY
 	}
 

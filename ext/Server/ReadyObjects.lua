@@ -47,7 +47,10 @@ local DEFAULTS = {
 	},
 	door = { door = 'wire', opens = 'near', radius = 3, close = 5 },
 	zone = { room = 'store', w = 10, d = 8, h = 4, fade = 2, gain = -12 },
-	fog = { look = 'mist', from = 20, to = 250, w = 60, d = 60, h = 40, fade = 2 },
+	fog = {
+		look = 'mist', from = 20, to = 250, w = 60, d = 60, h = 40, fade = 2, haze = 0, view = 100, glow = 0,
+		glowColor = { 1, 0.8, 0.55 }, particles = true
+	},
 	camera = { use = 'link', fov = 55, time = 5 },
 	target = { again = true, delay = 3 },
 	explosive = {

@@ -598,7 +598,13 @@ export const definitions: Record<string, Definition> = {
 			...BOX,
 			num('fade', 'Fades over', 'm', 'Outside the edge.', { min: 0.5, step: 0.5 })
 		],
-		more: []
+		more: [
+			num('haze', 'Haze on the ground', '', 'Thins out with height. 0 is off, 1 is full.', { max: 1, step: 0.1 }),
+			num('view', 'Sight in the haze', 'm', '', { min: 1, when: (v) => v.haze }),
+			num('glow', 'Glow around the sun', '', '0 is off.', { step: 0.5 }),
+			{ kind: 'color', key: 'glowColor', label: 'Glow color', when: (v) => v.glow },
+			check('particles', 'Fog on smoke and dust')
+		]
 	},
 	camera: {
 		name: 'Camera',
