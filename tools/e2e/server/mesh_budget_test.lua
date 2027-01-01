@@ -11,7 +11,7 @@ function class()
 	end })
 end
 Logger = function() return { Write = noop, Warning = noop, Error = noop } end
-Hooks, Events, NetEvents = { Install = noop }, { Subscribe = noop }, { Subscribe = noop }
+Hooks, Events, NetEvents = { Install = noop }, { Subscribe = noop, Dispatch = noop }, { Subscribe = noop }
 ResourceCompartment = { ResourceCompartment_Game = 3 }
 ME_CONFIG = { CONTENT_PACKS = { "RealityMod" } }
 MathUtils = { FNVHash = function(_, p_Name) return p_Name end }
