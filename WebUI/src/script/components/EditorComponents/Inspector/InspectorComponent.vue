@@ -182,6 +182,14 @@
 									<span class="fx-checkbox-box"><span class="fx-check"></span></span>
 									<span class="fx-checkbox-label">Collision</span>
 								</div>
+								<sound-inspector
+									v-for="sound in sounds(data)"
+									:key="gameObjectGuid + sound.path.join('.')"
+									:path="sound.path"
+									:reference="sound.reference"
+									:overrides="overridesAt(sound.path)"
+									@input="onSoundInput(data, $event)"
+								/>
 								<div v-if="data && data.primaryInstance && data.primaryInstance.fields.object">
 									<reference-property
 										:overrides="selectedGameObject.EBXOverrides"
@@ -232,6 +240,8 @@ import EditorComponent from '../EditorComponent.vue';
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css';
 import { signals } from '@/script/modules/Signals';
 import { collisionChange, collisionField, hasCollision } from '@/script/modules/Collision';
+import { soundEntities } from '@/script/modules/SoundFields';
+import BulkCommand from '@/script/commands/BulkCommand';
 import SetObjectNameCommand from '@/script/commands/SetObjectNameCommand';
 import LinearTransformControl from '@/script/components/controls/LinearTransformControl.vue';
 import { GameObject } from '@/script/types/GameObject';
@@ -240,6 +250,7 @@ import Partition from './EBXComponents/Partition.vue';
 import Reference from '@/script/types/ebx/Reference';
 import ArrayProperty from './EBXComponents/ArrayProperty.vue';
 import ReferenceProperty from '@/script/components/EditorComponents/Inspector/EBXComponents/ReferenceProperty.vue';
+import SoundInspector from './SoundInspector.vue';
 import { Promised } from 'vue-promised';
 import { Matrix4 } from 'three';
 import { LinearTransform } from '@/script/types/primitives/LinearTransform';
@@ -249,7 +260,15 @@ import { IPrefabTag } from '@/script/types/GameObjectTransferData';
 import { RevertPrefabMessage, UpdatePrefabMessage } from '@/script/messages/MessagesIndex';
 
 @Component({
-	components: { LinearTransformControl, EditorComponent, Partition, ArrayProperty, ReferenceProperty, Promised }
+	components: {
+		LinearTransformControl,
+		EditorComponent,
+		Partition,
+		ArrayProperty,
+		ReferenceProperty,
+		SoundInspector,
+		Promised
+	}
 })
 export default class InspectorComponent extends EditorComponent {
 	data() {
@@ -446,6 +465,39 @@ export default class InspectorComponent extends EditorComponent {
 
 	onToggleCollision(field: any) {
 		this.onEBXInput(collisionChange(field, !this.hasCollision()));
+	}
+
+	/** The sounds of the object. None on a networked blueprint, which is never built anew from an edited copy. */
+	sounds(partition: any) {
+		const primary = partition && partition.primaryInstance;
+		if (!primary || (primary.fields.needNetworkId && primary.fields.needNetworkId.value)) {
+			return [];
+		}
+		return soundEntities(primary, (ref) => partition.instances[String(ref.instanceGuid).toLowerCase()]);
+	}
+
+	overridesAt(path: string[]): any {
+		const overrides: any = this.selectedGameObject && this.selectedGameObject.EBXOverrides;
+		return path.reduce((node, field) => node && node[field], overrides);
+	}
+
+	/** One input of a sound changes several fields: one step in the history. */
+	onSoundInput(partition: any, changes: IEBXFieldData[]) {
+		const gameObject = this.selectedGameObject;
+		if (!gameObject) return;
+		const field = partition.primaryInstance.fields.object ? 'object' : 'objects';
+		const commands = changes.map((value) => {
+			const change = { field, type: 'GameObjectData', value };
+			const command = new SetEBXFieldCommand({
+				guid: gameObject.guid,
+				reference: gameObject.originalRef,
+				...change
+			});
+			gameObject.setOverride(change);
+			return command;
+		});
+		this.$forceUpdate();
+		window.editor.execute(new BulkCommand(commands));
 	}
 
 	onInput(newTrans: LinearTransform) {

@@ -246,9 +246,23 @@ function PartitionSerializer:_IsRuntimeGuid(p_Guid)
 	return EBXManager ~= nil and EBXManager:IsRuntimeGuid(p_Guid)
 end
 
+--- The sound types the inspector needs for the volume, radius and fade of a sound. Every field of them was read on
+--- the server, for every sound of a level, without a crash.
+local READABLE_SOUND_TYPES = {
+	SoundEntityData = true,
+	SoundPatchConfigurationAsset = true,
+	SoundPatchAsset = true,
+	SoundGraphData = true,
+	SoundGraphPluginRef = true
+}
+
 --- Container types whose field reads are known to kill the realm. Never read into them; the
---- same guard _SerializeFields and DataContainerExt already apply.
+--- same guard DataContainerExt applies.
 local function m_UnsafeType(p_TypeName)
+	if READABLE_SOUND_TYPES[p_TypeName] then
+		return false
+	end
+
 	local s_Lower = tostring(p_TypeName):lower()
 	return string.match(s_Lower, "voice") ~= nil or string.match(s_Lower, "sound") ~= nil
 end
@@ -956,8 +970,7 @@ function PartitionSerializer:_SerializeFields(p_Casted, p_TypeInfo, p_Depth)
 	end
 
 	-- Skip container types known to crash on field reads (mirrors DataContainerExt guards).
-	local s_LowerName = tostring(p_TypeInfo.name):lower()
-	if string.match(s_LowerName, "voice") or string.match(s_LowerName, "sound") then
+	if m_UnsafeType(p_TypeInfo.name) then
 		return s_Fields
 	end
 
