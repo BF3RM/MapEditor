@@ -154,6 +154,14 @@ local function createCopy(model, transform, compartment)
 	return entity, data
 end
 
+-- A loose object as a static model that looks the same, because only the server can make the object. The caller keeps the data.
+function DocumentPreview.CreateLoose(object, transform, compartment)
+	local banger = BangerEntityData(object)
+	local model = {data = meshData(banger), components = {}, variation = 0}
+	for _, component in pairs(banger.components) do model.components[#model.components + 1] = component end
+	return createCopy(model, transform, compartment)
+end
+
 local function corners(box, transform, low, high)
 	for i = 0, 7 do
 		local x = i % 2 == 0 and box.min.x or box.max.x

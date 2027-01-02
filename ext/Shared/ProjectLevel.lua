@@ -1824,8 +1824,27 @@ local function UseWeapons()
 	end
 end
 
+-- The blueprint of an asset build, and its object when that is a loose one.
+local function FindAsset()
+	local reference = data.asset.blueprint
+	local blueprint = ResourceManager:FindInstanceByGuid(Guid(reference.partition), Guid(reference.instance))
+	local object = blueprint and blueprint:Is('ObjectBlueprint') and ObjectBlueprint(blueprint).object
+	return blueprint, object and object:Is('BangerEntityData') and object or nil
+end
+
+-- The server sends a loose object to the clients, which find its data by the network ids.
+local function RegisterLooseAsset()
+	local blueprint, loose = FindAsset()
+	if not loose then return end
+	local registry = RegistryContainer()
+	EbxEdits.AddToRegistry(registry, blueprint)
+	EbxEdits.AddToRegistry(registry, loose)
+	ResourceManager:AddRegistry(registry, ResourceCompartment.ResourceCompartment_Game)
+end
+
 local function OnRegisterEntityResources()
 	if not levelName then return end
+	if data.asset then RegisterLooseAsset() end
 	for missing, partitions in pairs(heldBy) do
 		for _, guid in ipairs(partitions) do
 			PrintNotApplied(edits[guid], missing)
@@ -1893,15 +1912,18 @@ local function OnAssetUpdate()
 	end
 	if not assetPosition then return end
 	assetReady = false
-	local reference = data.asset.blueprint
-	local blueprint = ResourceManager:FindInstanceByGuid(Guid(reference.partition), Guid(reference.instance))
+	local blueprint, loose = FindAsset()
 	if not blueprint then
 		print('Could not find the blueprint of ' .. data.superbundle)
 		return
 	end
+	if loose and not server then return end
 	local transform = LinearTransform()
 	transform.trans = assetPosition
-	assetBus = EntityManager:CreateEntitiesFromBlueprint(blueprint, transform)
+	local params = EntityCreationParams()
+	params.transform = transform
+	params.networked = loose ~= nil
+	assetBus = EntityManager:CreateEntitiesFromBlueprint(blueprint, params)
 	if not assetBus then
 		print('Could not create ' .. data.superbundle)
 		return

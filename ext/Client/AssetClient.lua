@@ -265,6 +265,12 @@ local function spawn()
 		-- Entity factory hooks run synchronously inside CreatePreview.
 		DocumentPreview.creatingPreview = true
 		local ok, bus = pcall(function()
+			local object = blueprint:Is('ObjectBlueprint') and ObjectBlueprint(blueprint).object
+			if object and object:Is('BangerEntityData') then
+				local entity
+				entity, model.looseData = DocumentPreview.CreateLoose(object, transform, model.compartment)
+				return entity and {entities = {entity}}
+			end
 			return EntityManager:CreatePreview(blueprint, transform, model.compartment)
 		end)
 		DocumentPreview.creatingPreview = false
@@ -275,8 +281,10 @@ local function spawn()
 		model.failed = true
 		return
 	end
-	for _, entity in pairs(model.bus.entities) do
-		entity:Init(Realm.Realm_Client, true)
+	if not model.looseData then
+		for _, entity in pairs(model.bus.entities) do
+			entity:Init(Realm.Realm_Client, true)
+		end
 	end
 	local ids = model.boneCollisionIds
 	local wrapper = ids and ResourceManager:FindInstanceByGuid(Guid(ids.partition), Guid(ids.instance))

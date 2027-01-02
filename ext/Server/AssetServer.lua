@@ -440,6 +440,16 @@ local function listWeapons()
 	return json.encode({version = WeaponReceive.VERSION, weapons = weapons})
 end
 
+-- The effects of the level for the Blender add-on, by the names that Rime finds them with.
+local function listEffects()
+	local effects = {}
+	for _, blueprint in pairs(InstanceParser.m_Blueprints) do
+		if blueprint.typeName == 'EffectBlueprint' then effects[#effects + 1] = blueprint.name end
+	end
+	table.sort(effects)
+	return json.encode({version = WeaponReceive.VERSION, effects = effects})
+end
+
 -- A Blender request that a client forwards from its listener: { id, method, path, body }. An import, edit or build
 -- needs the asset ownership that in-game edits need, and a sender without an owner takes ownership. Reads and
 -- inspections, which change nothing, need none. A successful import opens the preview for its sender alone.
@@ -480,6 +490,8 @@ local function handleBlender(player, request)
 		answer(500, message(missing))
 	elseif route == 'GET /weapons' then
 		answer(200, listWeapons())
+	elseif route == 'GET /effects' then
+		answer(200, listEffects())
 	elseif route == 'GET /vehicles' then
 		answer(200, VehicleReceive:List(player))
 	elseif route == 'POST /seats' then

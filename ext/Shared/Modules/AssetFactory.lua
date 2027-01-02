@@ -399,6 +399,11 @@ local function Cast(p_DC)
 	return _G[p_DC.typeInfo.name](p_DC)
 end
 
+local function IsLoose(p_Blueprint)
+	local s_Object = p_Blueprint:Is('ObjectBlueprint') and ObjectBlueprint(p_Blueprint).object
+	return s_Object and s_Object:Is('BangerEntityData')
+end
+
 local function EnumFieldsOf(p_DC)
 	local s_Out = {}
 
@@ -565,9 +570,10 @@ function AssetFactory:BuildMember(p_VersionGuid, p_Member, p_Index, p_Pins, p_De
 		s_New.blueprint = s_Blueprint
 		s_New.blueprintTransform = TableToTransform(p_Member.transform)
 
-		-- Not a connection target unless a connection says so (set by Materialize).
+		-- Not a connection target unless a connection says so (set by Materialize). The game sends a loose object to the
+		-- clients only with Client here, which is also what an object without a prefab has.
 		s_New.isEventConnectionTarget = Realm.Realm_None
-		s_New.isPropertyConnectionTarget = Realm.Realm_None
+		s_New.isPropertyConnectionTarget = IsLoose(s_Blueprint) and Realm.Realm_Client or Realm.Realm_None
 		s_New.excluded = false
 
 		-- The editor has the hash, and objectVariation is a reference.
