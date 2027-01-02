@@ -125,6 +125,16 @@ assert(s_Lamp:SetOverrides({ Radius(2, 20) }))
 assert(s_Lamp:SetOverrides({ Remove(2) }))
 Is("1 3 4", "an edited light is removed")
 
+-- A second edit, of a light that the first edit did not copy.
+s_Lamp = New()
+assert(s_Lamp:SetOverrides({ Radius(1, 10) }))
+assert(s_Lamp:SetOverrides({ Radius(3, 30) }))
+Is("10 2 30 4", "both edits are on this object only")
+local s_Copy = s_Clones.LAMP
+assert(s_Lamp:SetOverrides({ Radius(3, 31) }))
+Is("10 2 31 4", "the same light can be edited again")
+assert(s_Clones.LAMP == s_Copy, "an edit of a light that is copied already needs no new copy")
+
 -- Components 1 and 2 are parts of the physics; a number past the end names nothing.
 s_Parts = { { partComponentIndex = 0 }, { partComponentIndex = 1 }, { partComponentIndex = 4294967295 } }
 s_Lamp = New()

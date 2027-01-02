@@ -71,8 +71,14 @@ jobs:
         run: lua5.4 tools/e2e/server/gameplay_objects_test.lua
       - name: Undelete test (undo of a delete keeps the object's place in the saved order)
         run: lua5.4 tools/e2e/server/undelete_order_test.lua
+      - name: Marker list test (gameplay objects that crash the game are placed as markers)
+        run: lua5.4 tools/e2e/server/placeholders_test.lua
+      - name: Reused entity id test
+        run: lua5.4 tools/e2e/server/reused_entity_id_test.lua
       - name: Undone move test
         run: lua5.4 tools/e2e/server/undone_move_test.lua
+      - name: Deleted part test (a deleted part of a level object stays away)
+        run: lua5.4 tools/e2e/server/deleted_part_test.lua
       - name: Undone variation test
         run: lua5.4 tools/e2e/server/undone_variation_test.lua
       - name: Transform edit test (a transform field changed in the inspector is written and saved)
@@ -97,6 +103,10 @@ jobs:
         run: lua5.4 tools/e2e/server/project_export_test.lua
       - name: Selectable flag test (saved only when off, older saves are selectable)
         run: lua5.4 tools/e2e/server/selectable_test.lua
+      - name: Rebuilt object test (an object that is built anew keeps its name and stays hidden)
+        run: lua5.4 tools/e2e/server/rebuilt_object_test.lua
+      - name: Moved effect test (a placed effect plays after it was turned)
+        run: lua5.4 tools/e2e/server/moved_effect_test.lua
       - name: Asset partition test (the inspector shows an asset that was made in the editor)
         run: lua5.4 tools/e2e/server/asset_partition_test.lua
       - name: Reference override test (a reference set back is not saved)

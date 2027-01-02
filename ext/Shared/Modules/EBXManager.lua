@@ -120,6 +120,25 @@ function EBXManager:RememberStockGuid(p_CloneGuid, p_StockGuid)
 	self.m_StockGuids[tostring(p_CloneGuid)] = tostring(p_StockGuid)
 end
 
+--- Does this edit reach a container that p_Copy still shares with the blueprint? A copy has only the containers
+--- on the way to the edits it was made for; to write into another one is to change every object of this kind.
+---@param p_Copy DataContainer the object's own copy of its blueprint
+---@param p_Field table override chain node
+---@return boolean
+function EBXManager:LeavesCopy(p_Copy, p_Field)
+	local s_Found = {}
+	self:CollectPathContainers(p_Copy, p_Field, s_Found)
+	s_Found[tostring(p_Copy.instanceGuid)] = nil
+
+	for l_Guid, _ in pairs(s_Found) do
+		if (self.m_StockGuids or {})[l_Guid] == nil and not self:IsRuntimeGuid(l_Guid) then
+			return true
+		end
+	end
+
+	return false
+end
+
 --- Is this override node a STRUCTURAL edit (add/remove an array element) rather than a value?
 ---
 --- Node shape: { field = 'components', op = 'add', typeName = 'SpotLightEntityData',

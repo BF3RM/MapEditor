@@ -1,9 +1,9 @@
 // Moves a multi-selection with the real SelectionGroup, GameObject and Editor.onSetTransform. The rest is stubbed.
-// Needs Node 22.15+ and three: WebUI/node_modules, or THREE_DIR=<folder of the three package>.
+// Needs Node 22.15+, three and typescript: WebUI/node_modules, or THREE_DIR=<folder of the three package>, next to typescript.
 // Run from the repo root: node WebUI/tests/multi_selection_move.test.mjs
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -13,6 +13,11 @@ const THREE_URL = pathToFileURL(join(THREE_DIR, 'build/three.module.js')).href;
 const REAL = [
 	'script/Editor',
 	'script/types/SelectionGroup',
+	'script/libs/three/Command',
+	'script/commands/BulkCommand',
+	'script/commands/SetTransformCommand',
+	'script/types/VextCommand',
+	'script/types/GameObjectTransferData',
 	'script/types/GameObject',
 	'script/modules/Ancestry',
 	'script/modules/StructuralOverrides',
@@ -27,6 +32,8 @@ if (!existsSync(join(THREE_DIR, 'build/three.module.js'))) {
 	process.exit(2);
 }
 
+const ts = createRequire(import.meta.url)(join(THREE_DIR, '../typescript'));
+
 // Every module that is not in REAL becomes a stub, which exports a recording class for each imported name.
 const stubNames = new Set();
 for (const file of REAL) {
@@ -35,10 +42,12 @@ for (const file of REAL) {
 	}
 }
 stubNames.delete('signals');
+stubNames.delete('isPrintable');
 const STUB =
 	[...stubNames].map((name) => `export class ${name} { constructor(...args) { this.args = args; } }`).join('\n') +
 	`\nexport default class { constructor(...args) { this.args = args; } }
-	export const signals = new Proxy({}, { get: () => ({ emit() {}, connect() {} }) });`;
+	export const signals = new Proxy({}, { get: () => ({ emit() {}, connect() {} }) });
+	export const isPrintable = () => false;`;
 
 registerHooks({
 	resolve(specifier, context, next) {
@@ -54,11 +63,10 @@ registerHooks({
 		if (url === 'stub:all') return { format: 'module', source: STUB, shortCircuit: true };
 		if (!url.endsWith('.ts')) return next(url, context);
 		const source = readFileSync(fileURLToPath(url), 'utf8');
-		// Interfaces are imported by name, so they need an export after the types are gone.
-		const interfaces = [...source.matchAll(/export interface (\w+)/g)].map(([, name]) => `export const ${name} = 0;`);
+		const { outputText } = ts.transpileModule(source, { compilerOptions: { target: 'es2021', module: 'es2020' } });
 		return {
 			format: 'module',
-			source: stripTypeScriptTypes(source) + '\n' + interfaces.join('\n'),
+			source: outputText,
 			shortCircuit: true
 		};
 	}
@@ -66,7 +74,8 @@ registerHooks({
 
 // Before window exists, or Vue takes this for a browser.
 const { default: Vue } = await import('vue/dist/vue.runtime.common.js');
-globalThis.window = { addEventListener() {}, vext: { executing: false } };
+const vext = { executing: false, lastCommandId: 0, Pause() {}, Resume() {}, SendCommand: () => ++vext.lastCommandId };
+globalThis.window = { addEventListener() {}, vext };
 const load = (path) => import(pathToFileURL(join(SRC, 'script', path)).href);
 const THREE = await import('three');
 const { SelectionGroup } = await load('types/SelectionGroup.ts');
@@ -81,7 +90,12 @@ function setup() {
 	globalThis.editor = Object.assign(Object.create(Editor.prototype), {
 		threeManager: { nextFrame: (fn) => calls.push(fn), setPendingRender() {}, pushGizmoCenter() {} },
 		editorCore: { getGameObjectFromGameObjectTransferData: (data) => data.gameObject },
-		execute: (command) => executed.push(command)
+		gameObjects: new Map(),
+		getGameObjectByGuid: (guid) => editor.gameObjects.get(guid),
+		execute(command) {
+			executed.push(command);
+			command.run('execute');
+		}
 	});
 	editor.selectionGroup = new SelectionGroup();
 	const scene = new THREE.Scene();
@@ -99,6 +113,7 @@ const at = (x, y, z) => new LinearTransform(undefined, undefined, undefined, new
 function spawn(name, x, y, z, parent) {
 	const go = new GameObject(undefined, name, at(x, y, z));
 	if (parent) parent.attach(go);
+	editor.gameObjects.set(go.guid, go);
 	return go;
 }
 const worldPosition = (go) => new THREE.Vector3().setFromMatrixPosition(go.matrixWorld).toArray();
@@ -115,11 +130,21 @@ function dragTo(group, x, y, z) {
 // The commands inside the BulkCommand, or the single command, as guid -> [old transform, new transform].
 const sentCommands = ([command]) =>
 	new Map(
-		(Array.isArray(command.args[0]) ? command.args[0] : [command]).map(({ args }) => [
-			args[0].args[0].guid,
-			[args[0].args[0].transform, args[1]]
+		(command.commands ?? [command]).map(({ gameObjectTransferData, newTransform }) => [
+			gameObjectTransferData.guid,
+			[gameObjectTransferData.transform, newTransform]
 		])
 	);
+// The answers of the server to a move, in the order of its commands.
+const answersTo = (command) =>
+	(command.commands ?? [command]).map(({ gameObjectTransferData, newTransform, sentIds }) => ({
+		id: sentIds[0],
+		gameObjectTransferData: {
+			gameObject: editor.gameObjects.get(gameObjectTransferData.guid),
+			transform: newTransform
+		}
+	}));
+const trans = (transform) => transform.trans.toArray();
 
 const tests = {
 	// The inspector and the overrides panel keep the selected object in their Vue data.
@@ -149,7 +174,10 @@ const tests = {
 		frame();
 		children.forEach((child) => group.select(child, true, false, false));
 		group.select(parent, true, false, false);
-		assert.deepEqual(group.selectedGameObjects.map((go) => go.name), ['parent']);
+		assert.deepEqual(
+			group.selectedGameObjects.map((go) => go.name),
+			['parent']
+		);
 		frame();
 		dragTo(group, 15, 0, 0);
 		dragTo(group, 17, 0, 0);
@@ -217,13 +245,122 @@ const tests = {
 		frame();
 		assertAt(objects[0], [1, 2, 3]);
 		assert.deepEqual(group.position.toArray(), [1, 2, 3]);
+	},
+	'answers of an older move do not put a part of the selection back'() {
+		const { group, executed, frame } = setup();
+		const objects = ['a', 'b', 'c'].map((name, i) => spawn(name, i * 5, 0, 0));
+		frame();
+		objects.forEach((go) => group.select(go, true, false, false));
+		const move = (...position) => {
+			dragTo(group, ...position);
+			frame();
+			group.onClientOnlyMoveEnd();
+			return answersTo(executed.at(-1));
+		};
+		const first = move(10, 0, 0);
+		const second = move(10, 0, 4);
+		// Nobody drags now, and the server is only done with a part of the first move.
+		first.slice(0, 2).forEach((answer) => editor.onSetTransform(answer));
+		frame();
+		objects.forEach((go, i) => assertAt(go, [10 + i * 5, 0, 4]));
+		// So the next move keeps the selection together.
+		const third = move(10, 0, 7);
+		[...first.slice(2), ...second, ...third].forEach((answer) => editor.onSetTransform(answer));
+		frame();
+		objects.forEach((go, i) => assertAt(go, [10 + i * 5, 0, 7]));
+		assert.deepEqual(
+			third.map((answer) => trans(answer.gameObjectTransferData.transform)),
+			[
+				[10, 0, 7],
+				[15, 0, 7],
+				[20, 0, 7]
+			]
+		);
+		// Every move is undone to the one before it.
+		assert.deepEqual(
+			[...sentCommands([executed[2]]).values()].map(([old]) => trans(old)[2]),
+			[4, 4, 4]
+		);
+		assert.deepEqual(
+			[...sentCommands([executed[1]]).values()].map(([old]) => trans(old)[2]),
+			[0, 0, 0]
+		);
+
+		// All is answered: a move of somebody else, or a resync (no id), applies again.
+		editor.onSetTransform({ id: 1, gameObjectTransferData: { gameObject: objects[1], transform: at(1, 2, 3) } });
+		assertAt(objects[1], [1, 2, 3]);
+	},
+	'moving back before the first move is answered is sent too'() {
+		const { group, executed, frame } = setup();
+		const go = spawn('a', 0, 0, 0);
+		frame();
+		group.select(go, true, false, false);
+		dragTo(group, 5, 0, 0);
+		group.onClientOnlyMoveEnd();
+		dragTo(group, 0, 0, 0);
+		group.onClientOnlyMoveEnd();
+		assert.equal(executed.length, 2, 'the server keeps the object at the first place');
+	},
+	'children know their new place after their parent was moved'() {
+		const { group, executed, frame } = setup();
+		const parent = spawn('parent', 10, 0, 0);
+		const child = spawn('child', 11, 0, 0, parent);
+		const grandchild = spawn('grandchild', 12, 0, 0, child);
+		frame();
+		group.select(parent, false, false, false);
+		dragTo(group, 20, 0, 0);
+		group.onClientOnlyMoveEnd();
+		answersTo(executed[0]).forEach((answer) => editor.onSetTransform(answer));
+		frame();
+		// A copy is placed at this transform.
+		assert.deepEqual(trans(child.transform), [21, 0, 0]);
+		assert.deepEqual(trans(grandchild.transform), [22, 0, 0]);
+		// Undo of a move of the child puts it here.
+		group.select(child, false, false, false);
+		dragTo(group, 21, 5, 0);
+		group.onClientOnlyMoveEnd();
+		assert.deepEqual(trans(sentCommands([executed[1]]).get(child.guid)[0]), [21, 0, 0]);
+	},
+	'an answer for the parent does not end the drag of its child'() {
+		const { group, executed, frame } = setup();
+		const parent = spawn('parent', 10, 0, 0);
+		const child = spawn('child', 11, 0, 0, parent);
+		frame();
+		group.select(child, false, false, false);
+		dragTo(group, 11, 5, 0);
+		editor.onSetTransform({ gameObjectTransferData: { gameObject: parent, transform: at(10, 0, 0) } });
+		frame();
+		group.onClientOnlyMoveEnd();
+		assert.equal(executed.length, 1, 'the move of the child was lost');
+	},
+	// The overrides go out with a copy of the parent and with the undo of its delete, which then built a copy of the
+	// level's own object. The server keeps the move of a part itself.
+	async 'moving a part of a level object is not a change of the object it belongs to'() {
+		const { frame } = setup();
+		const parent = spawn('house', 10, 0, 0);
+		const door = spawn('door', 11, 0, 0, parent);
+		const shared = at(1, 0, 0);
+		const partition = {
+			data: Promise.resolve(),
+			getInstance: () => ({ fields: { blueprintTransform: { value: shared } } })
+		};
+		editor.fbdMan = { registerPartition: () => partition };
+		window.editor = editor;
+		door.originalRef = { instanceGuid: 'the reference to the door in the blueprint of the house' };
+		door.setTransform(at(20, 0, 0));
+		frame();
+		await new Promise((done) => setTimeout(done));
+		assertAt(door, [20, 0, 0]);
+		assert.deepEqual(parent.overrides, {});
+		// This is the blueprint: other houses have it too.
+		assert.deepEqual(shared.trans.toArray(), [1, 0, 0]);
 	}
 };
 
 let failed = 0;
 for (const [name, test] of Object.entries(tests)) {
 	try {
-		test();
+		await test();
 		console.log('ok   ' + name);
 	} catch (error) {
 		failed++;

@@ -3,6 +3,8 @@ import { GameObjectTransferData } from '@/script/types/GameObjectTransferData';
 export class CommandActionResult {
 	public type: string;
 	public sender: string;
+	/** Id of the VextCommand this answers. Only on SetTransform results, and not on those of a resync. */
+	public id?: number;
 	public gameObjectTransferData: GameObjectTransferData;
 	/** The result as it arrived. GameObjectTransferData.FromTable keeps only known fields; commands
 	 * that carry more (terrain strokes) read them from here. */
@@ -20,6 +22,7 @@ export class CommandActionResult {
 		const gameObjectTransferData = GameObjectTransferData.FromTable(table.gameObjectTransferData);
 
 		const result = new CommandActionResult(type, sender, gameObjectTransferData);
+		result.id = table.id;
 		result.raw = table;
 		return result;
 	}

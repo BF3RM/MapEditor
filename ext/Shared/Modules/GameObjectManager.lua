@@ -486,6 +486,10 @@ function GameObjectManager:RegisterVars()
 	-- variation or an EBX field changes and when its delete is undone.
 	self.m_Unselectable = {}
 
+	-- The name of a deleted object, and whether it was hidden, for when it is built again (GUID in upper case).
+	self.m_DeletedNames = {}
+	self.m_DeletedHidden = {}
+
 	-- Guids whose saved overrides still need applying after a load-time spawn (see the queue site
 	-- in ResolveRootObject). Drained a few per frame by OnPendingOverridesPump.
 	self.m_PendingOverrides = {}
@@ -608,6 +612,15 @@ local PLACEHOLDER_NAME_PATTERNS = {
 	-- blueprint itself rather than a directory. A flag expects a gamemode's capture-point logic
 	-- around it; instantiated on its own it takes the server with it.
 	'flagconquest',
+
+	-- The small flags differ from FlagConquestRussia in numbers and references only: the same entities, animation included.
+	'flagsmallconquest',
+
+	-- Back to Karkand keeps the capture points and bases of Capture the Flag outside of level_setups. The capture points
+	-- have the logic of CapturePointPrefab_HQ, the bases and the ProgressReturn logic place a FlagConquest.
+	'gameplay/capturepointprefab_',
+	'gameplay/ctf_[ru][us]_base',
+	'gameplay/ctf_flag_team%d_progressreturn',
 }
 
 ---A level's own GROUP ("Levels/MP_001/Buildings"), as opposed to a prop ("Levels/MP_001/Props/...").
@@ -738,7 +751,7 @@ function GameObjectManager:SpawnPlaceholder(p_GameObjectGuid, p_SenderName, p_Bl
 
 	m_Logger:Write('Placed (not instantiated) ' .. tostring(p_ObjectBlueprint.name))
 
-	self:RestoreSelectable(s_GameObject)
+	self:RestoreKeptState(s_GameObject)
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
 
 	return true
@@ -1504,7 +1517,7 @@ function GameObjectManager:OnEntityCreateFromBlueprint(p_HookCtx, p_Blueprint, p
 				self:ReplicateSpatialEntities(s_GameObject)
 			end
 
-			self:RestoreSelectable(s_GameObject)
+			self:RestoreKeptState(s_GameObject)
 			Events:DispatchLocal("GameObjectManager:GameObjectReady", s_GameObject)
 		end
 	end
@@ -2134,6 +2147,11 @@ function GameObjectManager:RestoreReplacedVanilla(p_Guid)
 
 	-- It can have changed on the object that stood in for this one.
 	s_Vanilla:SetSelectable(self.m_Unselectable[s_Guid] == nil)
+	s_Vanilla:SetField("name", s_Custom.name)
+
+	if s_Custom.isEnabled == false then
+		s_Vanilla:Disable()
+	end
 
 	Events:DispatchLocal("GameObjectManager:GameObjectReady", s_Vanilla)
 
@@ -2936,6 +2954,9 @@ function GameObjectManager:DeleteGameObject(p_Guid, p_KeepClone)
 		return true
 	end
 
+	self.m_DeletedNames[tostring(p_Guid):upper()] = s_GameObject.name
+	self.m_DeletedHidden[tostring(p_Guid):upper()] = s_GameObject.isEnabled == false or nil
+
 	if s_GameObject.origin == GameObjectOriginType.Vanilla or s_GameObject.origin == GameObjectOriginType.NoHavok then
 		s_GameObject:MarkAsDeleted()
 	else
@@ -3002,9 +3023,14 @@ function GameObjectManager:ForgetEntitiesOf(p_GameObject)
 
 	if p_GameObject.gameEntities ~= nil then
 		for l_InstanceId, _ in pairs(p_GameObject.gameEntities) do
-			self.m_EntityOwners[l_InstanceId] = nil
-			self.m_ProcessedEntities[l_InstanceId] = nil
-			s_Dropped = s_Dropped + 1
+			local s_Owner = self.m_EntityOwners[l_InstanceId]
+
+			-- The game can have destroyed the entity and given its id to one of another object.
+			if s_Owner == nil or s_Owner == p_GameObject then
+				self.m_EntityOwners[l_InstanceId] = nil
+				self.m_ProcessedEntities[l_InstanceId] = nil
+				s_Dropped = s_Dropped + 1
+			end
 		end
 	end
 
@@ -3087,6 +3113,36 @@ function GameObjectManager:RestoreSelectable(p_GameObject)
 	end
 end
 
+local function MarkHidden(p_GameObject)
+	p_GameObject:SetField("isEnabled", false)
+
+	for _, l_Child in pairs(p_GameObject.children) do
+		MarkHidden(l_Child)
+	end
+end
+
+-- An object that was built anew (another variation, a field edit, undo of a delete) has the name of its blueprint and
+-- is visible; make it what it was.
+function GameObjectManager:RestoreKeptState(p_GameObject)
+	self:RestoreSelectable(p_GameObject)
+
+	local s_Guid = tostring(p_GameObject.guid):upper()
+
+	if self.m_DeletedNames[s_Guid] ~= nil then
+		p_GameObject:SetField("name", self.m_DeletedNames[s_Guid])
+	end
+
+	if self.m_DeletedHidden[s_Guid] then
+		MarkHidden(p_GameObject)
+		-- New entities do not take events yet, see OnEntityCreate.
+		Timer:Simple(0.2, function()
+			if self.m_GameObjects[tostring(p_GameObject.guid)] == p_GameObject and not p_GameObject.isEnabled then
+				p_GameObject:Disable()
+			end
+		end)
+	end
+end
+
 function GameObjectManager:SetTransform(p_Guid, p_LinearTransform, p_UpdateCollision)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 
@@ -3112,7 +3168,22 @@ function GameObjectManager:SetObjectName(p_Guid, p_Name)
 	return true
 end
 
+---Whether an object is an effect that the author placed and that plays. An effect that was turned or scaled stops, also
+---after Stop and Start. One that is made again plays (GH #289). Only the client has effects.
+function GameObjectManager:IsPlacedEffect(p_Guid)
+	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
+
+	return SharedUtils:IsClientModule() and s_GameObject ~= nil and s_GameObject.origin == GameObjectOriginType.Custom and
+		s_GameObject.isEnabled and s_GameObject.blueprintCtrRef.typeName == 'EffectBlueprint'
+end
+
 function GameObjectManager:SetVariation(p_Guid, p_Variation)
+	return self:Respawn(p_Guid, p_Variation)
+end
+
+---Makes the entities of an object again.
+---@param p_Variation number|nil the new variation, or nil to keep the one it has
+function GameObjectManager:Respawn(p_Guid, p_Variation)
 	local s_GameObject = self.m_GameObjects[tostring(p_Guid)]
 
 	if s_GameObject == nil then
@@ -3121,6 +3192,7 @@ function GameObjectManager:SetVariation(p_Guid, p_Variation)
 	end
 
 	local s_TransferData = s_GameObject:GetGameObjectTransferData()
+	p_Variation = p_Variation or s_TransferData.variation
 	s_TransferData.variation = p_Variation
 
 	-- Back to the variation of the level's own object (undo).
@@ -3754,7 +3826,10 @@ function GameObjectManager:OnEntityCreate(p_Hook, p_EntityData, p_Transform)
 		s_Entity.typeInfo.name ~= "ServerVehicleEntity" then
 		-- Small delay before firing an event, otherwise it may crash
 		Timer:Simple(0.2, function()
-			s_GameEntity:Enable()
+			-- It can be hidden by now, for example by the project that is loading.
+			if s_PendingGameObject.isEnabled ~= false then
+				s_GameEntity:Enable()
+			end
 		end)
 	end
 

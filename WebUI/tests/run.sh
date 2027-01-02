@@ -45,6 +45,7 @@ node "$HERE/ebx_undo.test.mjs" "$WEBUI/src" || FAIL=1
 node "$HERE/list_window.test.mjs" "$OUT/ListWindow.js" || FAIL=1
 
 node "$HERE/multi_selection_move.test.mjs" || FAIL=1
+node "$HERE/orbit.test.mjs" || FAIL=1
 
 if (( FAIL )); then echo "webui tests: FAILURES"; exit 1; fi
 echo "webui tests: all passed"

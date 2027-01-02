@@ -168,7 +168,8 @@ function GameObject:Enable(p_AutoModified)
 		end
 	end
 
-	if self.gameEntities ~= nil then
+	-- A deleted object of the level is only disabled: it stays that way when the object it belongs to is enabled.
+	if self.gameEntities ~= nil and not self.isDeleted then
 		for _, l_GameEntity in pairs(self.gameEntities) do
 			if l_GameEntity ~= nil then
 				l_GameEntity:Enable()
@@ -220,11 +221,14 @@ function GameObject:MarkAsUndeleted(p_AutoModified)
 
 	if self.children ~= nil then
 		for _, l_ChildGameObject in pairs(self.children) do
-			l_ChildGameObject:MarkAsUndeleted(true)
+			-- A part that was deleted on its own before is not part of this undo.
+			if not l_ChildGameObject.userModifiedFields.isDeleted then
+				l_ChildGameObject:MarkAsUndeleted(true)
+			end
 		end
 	end
 
-	if self.gameEntities ~= nil then
+	if self.gameEntities ~= nil and self.isEnabled ~= false then
 		for _, l_GameEntity in pairs(self.gameEntities) do
 			if l_GameEntity ~= nil then
 				l_GameEntity:Enable()
@@ -539,7 +543,9 @@ function GameObject:SetTransform(p_LinearTransform, p_UpdateCollision, p_AutoMod
 			-- real vehicle move needs (EditorEntity:SetTransform). Firing Disable/Stop/Enable/Start
 			-- on a just-created preview vehicle, every update, is both pointless and the kind of
 			-- thing that takes the realm down mid-drag.
-			local s_CycleAllowed = self.isEnabled and self.guid ~= PREVIEW_GUID
+			-- Nor must a deleted object of the level: its entities are only disabled, and the Enable of the cycle
+			-- would bring it back when the object it belongs to is moved.
+			local s_CycleAllowed = self.isEnabled and not self.isDeleted and self.guid ~= PREVIEW_GUID
 
 			local s_Response = l_GameEntity:SetTransform(p_LinearTransform, p_UpdateCollision, s_CycleAllowed)
 
@@ -979,8 +985,19 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 	-- rebuilt. Value edits survive that (they change no layout), structural ones do not. So: drop
 	-- the built clone, and replay every override this object carries plus the new ones onto a
 	-- fresh copy, in order (adds, values, removes). The clone path below does the rest.
-	if not self.isPlaceholder and self.isCloneRespawn and self.internalBlueprint ~= nil then
-		local s_Structural = false
+	-- The same goes for an edit of a part that the copy still shares with the blueprint (EBXManager:LeavesCopy):
+	-- it needs a copy that has that part too.
+	local s_Copy = GameObjectManager:GetInstanceClone(self.guid)
+	local s_LeavesCopy = false
+
+	if s_Copy ~= nil then
+		for _, l_Field in pairs(p_Overrides or {}) do
+			s_LeavesCopy = s_LeavesCopy or EBXManager:LeavesCopy(s_Copy, l_Field)
+		end
+	end
+
+	if not self.isPlaceholder and (s_LeavesCopy or self.isCloneRespawn and self.internalBlueprint ~= nil) then
+		local s_Structural = s_LeavesCopy
 
 		for _, l_Field in pairs(p_Overrides or {}) do
 			if m_StructuralLeaf(l_Field) ~= nil then
@@ -1015,7 +1032,7 @@ function GameObject:SetOverrides(p_Overrides, p_ForceReclone)
 			end
 
 			-- Warning, not Write: a re-clone is a notable event and this logger is class-gated.
-			m_Logger:Warning("Structural edit on a built clone of '" .. tostring(self.name) ..
+			m_Logger:Warning((s_LeavesCopy and "Edit of another part" or "Structural edit") .. " on a built clone of '" .. tostring(self.name) ..
 				"': re-cloning and replaying " .. tostring(GetLength(s_Merged)) .. " override(s)")
 
 			self.internalBlueprint = nil

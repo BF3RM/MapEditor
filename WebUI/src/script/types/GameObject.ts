@@ -44,8 +44,11 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 
 	public guid: Guid;
 
-	// Holds the transform of the last client update. It doesn't update if its a web-only move (like moving before releasing left-click)
+	// Holds the transform of the last client update, or of the last move that was sent. It doesn't update if its a web-only
+	// move (like moving before releasing left-click)
 	public transform: LinearTransform;
+	/** Id of the last SetTransformCommand sent for this object, 0 when it is answered. */
+	public pendingTransformId = 0;
 	public parentData: GameObjectParentData;
 	public blueprintCtrRef: CtrRef;
 	public variation: number;
@@ -178,6 +181,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			gameObjectTransferData.prefab
 		);
 		gameObject._raycastEnabled = gameObjectTransferData.isSelectable !== false;
+		gameObject._enabled = gameObjectTransferData.isEnabled !== false;
 		return gameObject;
 	}
 
@@ -254,11 +258,11 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 			// nesting again instead of listing everything flat under Vanilla.
 			if (child.constructor !== GameObject) continue;
 
-			// NOTE: deliberately called with no argument, exactly as before -- so a descendant does
-			// not refresh its own transform from its matrix. That looks wrong (a child's world
-			// matrix did change) but changing it alters what gets saved, so it is left alone here
-			// and kept separate from the crash fix.
-			(child as GameObject).updateChildrenMatrices(undefined as any);
+			// This child is being dragged itself: its matrix is not its confirmed place.
+			if (editor.selectionGroup.isMoving && editor.selectionGroup.isSelected(child as GameObject)) continue;
+
+			// The children moved along. Undo, copy and duplicate use their transform.
+			(child as GameObject).updateChildrenMatrices(updateTransform);
 		}
 	}
 
@@ -285,28 +289,7 @@ export class GameObject extends THREE.Object3D implements IGameEntity {
 	}
 
 	public setTransform(linearTransform: LinearTransform) {
-		const oldTransform = this.transform.clone();
 		this.setWorldMatrix(linearTransform.toMatrix(), true);
-
-		if (this.originalRef !== undefined && this.parent && this.parent.partition) {
-			this.parent.partition.then((res) => {
-				// @ts-ignore
-				const instance = res.getInstance(this.originalRef.instanceGuid);
-				console.log(instance);
-				if (instance) {
-					const transform = new LinearTransform().setFromMatrix(this.matrix);
-					if (this.originalRef) {
-						this.parent.setOverride({
-							field: 'blueprintTransform',
-							value: transform,
-							oldValue: oldTransform,
-							type: 'LinearTransform'
-						});
-					}
-					instance.fields.blueprintTransform.value.set(transform);
-				}
-			});
-		}
 		editor.threeManager.setPendingRender();
 		editor.threeManager.nextFrame(() => signals.objectChanged.emit(this, 'transform', linearTransform));
 	}

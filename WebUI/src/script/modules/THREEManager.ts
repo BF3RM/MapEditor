@@ -1223,8 +1223,11 @@ export class THREEManager {
 		if (typeof fov === 'number' && fov > 0 && Math.abs(fov - this.camera.fov) > 0.01) {
 			this.setFov(fov);
 		}
-		this.cameraControls.updateCameraTransform(transform);
 		this.cameraHasMoved = true;
+		// While the page turns or zooms the camera, the game reports where it was a moment ago. The next step
+		// of the drag would start from there, and the camera would lag behind and stutter.
+		if (this.orbitActive || this.dollyActive) return;
+		this.cameraControls.updateCameraTransform(transform);
 	}
 
 	// gizmoScale in world units, matching NativeViewport.lua exactly.

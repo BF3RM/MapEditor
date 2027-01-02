@@ -10,18 +10,20 @@ export class SetTransformCommand extends Command {
 	}
 
 	public execute() {
-		const gameObjectTransferData = new GameObjectTransferData({
-			guid: this.gameObjectTransferData.guid,
-			transform: this.newTransform
-		});
-		window.vext.SendCommand(new VextCommand(this.type, gameObjectTransferData));
+		this.send(this.newTransform);
 	}
 
 	public undo() {
-		const gameObjectTransferData = new GameObjectTransferData({
-			guid: this.gameObjectTransferData.guid,
-			transform: this.gameObjectTransferData.transform
-		});
-		window.vext.SendCommand(new VextCommand(this.type, gameObjectTransferData));
+		this.send(this.gameObjectTransferData.transform);
+	}
+
+	private send(transform: LinearTransform) {
+		const guid = this.gameObjectTransferData.guid;
+		window.vext.SendCommand(new VextCommand(this.type, new GameObjectTransferData({ guid, transform })));
+
+		const gameObject = editor.getGameObjectByGuid(guid);
+		if (gameObject) {
+			gameObject.pendingTransformId = window.vext.lastCommandId;
+		}
 	}
 }
