@@ -63,6 +63,7 @@ export default class VEXTInterface {
 			VehiclePartResult: (payload: any) => signals.vehiclePartResult.emit(payload || {}),
 			BundleCatalog: (payload: any) => signals.bundleCatalog.emit(payload || {}),
 			BundleStatus: (payload: any) => signals.bundleStatus.emit(payload || {}),
+			SetLightingPresets: (payload: any) => signals.setLightingPresets.emit(payload || {}),
 			SetEditorConfig: this.SetEditorConfig
 		};
 		this.paused = false;

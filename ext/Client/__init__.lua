@@ -14,6 +14,7 @@ require "ClientTransactionManager"
 require "ClientGameObjectManager"
 require "PartitionInspector"
 require "TerrainBrush"
+require "LightingPresets"
 local m_NativeViewport = require "NativeViewport"
 
 -- How many surfaces a click goes through to get past objects that are not selectable.
@@ -399,6 +400,7 @@ function MapEditorClient:OnLevelDestroy()
 	ClientGameObjectManager:OnLevelDestroy()
 	UIManager:OnLevelDestroy()
 	TerrainBrush:OnLevelDestroy()
+	LightingPresets:OnLevelDestroy()
 end
 
 function MapEditorClient:OnLoadResources()

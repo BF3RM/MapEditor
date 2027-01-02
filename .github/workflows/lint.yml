@@ -91,6 +91,8 @@ jobs:
         run: lua5.4 tools/e2e/server/failed_command_test.lua
       - name: Marker test (spawns, capture points and triggers get a marker in the viewport)
         run: lua5.4 tools/e2e/server/level_markers_test.lua
+      - name: Lighting presets test (the list of the viewport menu, switching and going back)
+        run: lua5.4 tools/e2e/server/lighting_presets_test.lua
       - name: Asset recipe test
         run: lua5.4 tools/e2e/server/asset_recipe_test.lua
       - name: Prefab copies test (versions, tags, a deleted pivot)

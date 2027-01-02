@@ -117,6 +117,8 @@ export class VEXTemulator {
 			'FocusCamera',
 			'NativeHighlight',
 			'NativePick',
+			'RequestLightingPresets',
+			'RestoreLighting',
 			'SetDropMarker',
 			'SetGizmoBasis',
 			'SetGizmoCenter',
@@ -125,7 +127,8 @@ export class VEXTemulator {
 			'SetHighlight',
 			'SetOverlaySettings',
 			'SetSelection',
-			'SetWorldSpace'
+			'SetWorldSpace',
+			'ShowLightingPreset'
 		];
 
 		s_NativeOnly.forEach((l_Name: string) => {
